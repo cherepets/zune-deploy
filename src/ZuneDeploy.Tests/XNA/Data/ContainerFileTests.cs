@@ -8,7 +8,7 @@ public class ContainerFileTests {
         var root = "/some/dir";
         var path = "/some/dir/very/cool/file.md";
 
-        var file = new ContainerFile(root, path);
+        var file = ContainerFile.FromDisk(root, path);
 
         Assert.Equal("very\\cool\\file.md", file.PathInContainer);
     }

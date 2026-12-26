@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="XNA\Data\Samples\*.ccgame" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="XNA\Data\Samples\*.zip" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 

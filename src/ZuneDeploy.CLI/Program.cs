@@ -22,9 +22,9 @@ class Program {
                 Description = "Override the runtime to use and deploy",
                 Required = false
             };
-            Argument<DirectoryInfo> pathArg = new("path") {
-                Description = "Path to folder or .ccgame to deploy to the Zune",
-                CustomParser = DirectoryArgumentValidation,
+            Argument<FileSystemInfo> pathArg = new("path") {
+                Description = "Path to Deploy Kit folder, Deploy Kit .zip or .ccgame to deploy to the Zune",
+                CustomParser = FileOrDirectoryArgumentValidation,
             };
             Command deployCommand = new("deploy", "Deploy an application to the Zune") {
                 launchOpt, infoOpt, skipRuntimeCheckOpt, pathArg, runtimeTokenOverrideOpt
@@ -33,9 +33,9 @@ class Program {
                 bool launch = parsed.GetValue(launchOpt);
                 bool info = parsed.GetValue(infoOpt);
                 bool deployRuntime = !parsed.GetValue(skipRuntimeCheckOpt);
-                DirectoryInfo folder = parsed.GetValue(pathArg)!;
+                FileSystemInfo path = parsed.GetValue(pathArg)!;
                 string? runtimeTokenOverride = parsed.GetValue(runtimeTokenOverrideOpt);
-                DeployApplicationCommand.Run(folder, launch, info, deployRuntime, runtimeTokenOverride);
+                DeployApplicationCommand.Run(path, launch, info, deployRuntime, runtimeTokenOverride);
             });
             rootCommand.Subcommands.Add(deployCommand);
         }
@@ -75,6 +75,10 @@ class Program {
         return 0;
     }
 
+    static FileSystemInfo FileOrDirectoryArgumentValidation(ArgumentResult result) {
+        var file = new FileInfo(result.Tokens.Single().Value);
+        return file.Exists ? file : DirectoryArgumentValidation(result);
+    }
 
     static DirectoryInfo DirectoryArgumentValidation(ArgumentResult result) {
         var folder = new DirectoryInfo(result.Tokens.Single().Value);

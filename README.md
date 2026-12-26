@@ -39,7 +39,7 @@ To deploy a Deploy Kit folder to a Zune you can use the `deploy` subcommand.
 This will automatically deploy the XNA runtime and all files in the provided folder:
 
 ```
-zcli deploy [path to folder]
+zcli deploy [path to folder or deploykit.zip or .ccgame file]
 ```
 
 On Windows you need to first install WinUSB driver.

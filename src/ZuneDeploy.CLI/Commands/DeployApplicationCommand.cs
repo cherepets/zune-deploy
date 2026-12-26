@@ -5,12 +5,16 @@ using ZuneDeploy.XNA.Data;
 namespace ZuneDeploy.CLI.Commands;
 
 internal static class DeployApplicationCommand {
-    public static void Run(DirectoryInfo folder, bool launch, bool printContainerInfo, bool deployRuntime, string? runtimeTokenOverride) {
+    public static void Run(FileSystemInfo path, bool launch, bool printContainerInfo, bool deployRuntime, string? runtimeTokenOverride) {
         Zune? zune = null;
 
         try {
-            var container = Spinner.SpinFor($"Importing '{folder.Name}'",
-                () => ApplicationContainer.FromFolder(folder)
+            var container = Spinner.SpinFor($"Importing '{path.Name}'",
+                () => path switch {
+                    DirectoryInfo folder => ApplicationContainer.FromFolder(folder),
+                    FileInfo file => ApplicationContainer.FromFile(file),
+                    _ => throw new ContainerImportException($"'{path.Name}' is neither a file nor a folder")
+                }
             );
 
             if (runtimeTokenOverride != null) {

@@ -63,7 +63,7 @@ public class RuntimeDeployChannel(Client client) : Channel(client, _channelGuid)
 
     // The original driver does this
     // and the Zune seems to dislike any other runtime token.
-    private static string NormalizeRuntimeToken(string runtimeToken) {
+    internal static string NormalizeRuntimeToken(string runtimeToken) {
         if (runtimeToken == "Zune.v3.1") {
             return "Zune.v4.0.Beta";
         }
