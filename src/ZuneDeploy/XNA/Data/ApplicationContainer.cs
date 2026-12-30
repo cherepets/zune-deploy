@@ -117,57 +117,50 @@ public record ApplicationContainer : DeployConfiguration {
             throw new MissingConfigurationException(deployKitConfig);
         }
 
-        // Check if Thumbnail exists
-        ContainerFile? thumbnail = null;
-
-        if (config.ThumbnailFileName != null) {
-            string thumbnailPath = Path.Join(folder.FullName, config.ThumbnailFileName);
-            if (!File.Exists(thumbnailPath)) {
-                throw new ContainerPathNotFoundException(thumbnailPath, "thumbnail");
-            }
-            thumbnail = ContainerFile.FromDisk(folder.FullName, thumbnailPath);
-        }
-
-        // Check if entry point executable exists
-        string execPath = Path.Join(folder.FullName, config.SourceFolderName, config.EntryPoint);
-        if (!Path.Exists(execPath)) {
-            throw new ContainerPathNotFoundException(execPath, "exec");
-        }
-
         // Collect all files in src folder
         string sourcePath = Path.Join(folder.FullName, config.SourceFolderName);
         var files = ContainerFile.CollectFromFolder(sourcePath);
 
-        return new ApplicationContainer(config, files.AsReadOnly(), thumbnail);
+        ContainerFile? thumbnail = null;
+        string thumbnailPath = Path.Join(folder.FullName, config.ThumbnailFileName);
+        if (File.Exists(thumbnailPath)) {
+            thumbnail = ContainerFile.FromDisk(folder.FullName, thumbnailPath);
+        }
+
+        return FromDeployKit(config, thumbnail, files);
     }
 
     public static ApplicationContainer FromFile(FileInfo file) {
-        return file.Extension.ToLowerInvariant() switch {
-            ".ccgame" => FromCcgame(File.ReadAllBytes(file.FullName)),
-            ".zip" => FromZip(File.ReadAllBytes(file.FullName)),
-            _ => throw new ContainerImportException("The file is neither a .ccgame nor a .zip")
-        };
+        try {
+            return file.Extension.ToLowerInvariant() switch {
+                ".ccgame" => FromCcgame(File.ReadAllBytes(file.FullName)),
+                ".zip" => FromZip(File.ReadAllBytes(file.FullName)),
+                _ => throw new ContainerImportException("The file is neither a .ccgame nor a .zip")
+            };
+        } catch (Exception e) when (e is not ContainerImportException) {
+            throw new ContainerImportException($"Failed to read {file.Name}: {e.Message}");
+        }
     }
 
     private static ApplicationContainer FromZip(byte[] data) {
-        string NormalizeZipPath(string path) {
+        static string NormalizeZipPath(string path) {
             path = path.Replace('\\', '/');
             var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries).Where(part => part != ".").ToArray();
             return string.Join('/', parts) + (path.EndsWith('/') && parts.Length > 0 ? "/" : "");
         }
 
-        var entries = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        try {
-            using var zip = new ZipArchive(new MemoryStream(data));
-            foreach (var entry in zip.Entries.Where(e => e.Name.Length > 0)) {
-                using var content = entry.Open();
-                var buffer = new MemoryStream();
-                content.CopyTo(buffer);
-                entries[NormalizeZipPath(entry.FullName)] = buffer.ToArray();
-            }
-        } catch (InvalidDataException e) {
-            throw new ContainerImportException($"Not a valid .zip file: {e.Message}");
-        }
+        using var zip = new ZipArchive(new MemoryStream(data));
+        var entries = zip.Entries
+            .Where(entry => entry.Name.Length > 0)
+            .ToDictionary(
+                entry => NormalizeZipPath(entry.FullName),
+                entry => {
+                    using var stream = entry.Open();
+                    var buffer = new MemoryStream();
+                    stream.CopyTo(buffer);
+                    return buffer.ToArray();
+                },
+                StringComparer.OrdinalIgnoreCase);
 
         var configPath = entries.Keys
             .Where(path => Path.GetFileName(path).Equals(DeployKitConfigName, StringComparison.OrdinalIgnoreCase))
@@ -175,31 +168,39 @@ public record ApplicationContainer : DeployConfiguration {
             ?? throw new MissingConfigurationException(DeployKitConfigName);
         var root = configPath[..^DeployKitConfigName.Length];
 
-        var lines = new List<string>();
-        using (var reader = new StreamReader(new MemoryStream(entries[configPath]))) {
-            while (reader.ReadLine() is { } line) {
-                lines.Add(line);
-            }
-        }
-        var config = FromDeployKitConfiguration(lines.ToArray());
-
-        ContainerFile? thumbnail = null;
-        if (config.ThumbnailFileName != null) {
-            thumbnail = entries.TryGetValue(root + NormalizeZipPath(config.ThumbnailFileName), out var image)
-                ? ContainerFile.FromBytes(config.ThumbnailFileName, image)
-                : throw new ContainerPathNotFoundException(config.ThumbnailFileName, "thumbnail");
-        }
+        using var reader = new StreamReader(new MemoryStream(entries[configPath]));
+        var config = FromDeployKitConfiguration(reader.ReadToEnd().Split('\n'));
 
         var source = root + NormalizeZipPath(config.SourceFolderName + "/");
-        if (!entries.ContainsKey(source + NormalizeZipPath(config.EntryPoint))) {
-            throw new ContainerPathNotFoundException(config.EntryPoint, "exec");
-        }
-
         var files = entries
             .Where(entry => entry.Key.StartsWith(source, StringComparison.OrdinalIgnoreCase))
             .Select(entry => ContainerFile.FromBytes(entry.Key[source.Length..].Replace('/', '\\'), entry.Value))
-            .ToList();
-        return new ApplicationContainer(config, files.AsReadOnly(), thumbnail);
+            .ToList()
+            .AsReadOnly();
+
+        ContainerFile? thumbnail = null;
+        if (config.ThumbnailFileName != null && entries.TryGetValue(root + NormalizeZipPath(config.ThumbnailFileName), out var content)) {
+            thumbnail = ContainerFile.FromBytes(config.ThumbnailFileName, content);
+        }
+
+        return FromDeployKit(config, thumbnail, files);
+    }
+
+    private static ApplicationContainer FromDeployKit(DeployConfiguration config, ContainerFile? thumbnail, ReadOnlyCollection<ContainerFile> files) {
+        static string NormalizePath(string path) => string.Join('\\', path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).Where(part => part != "."));
+
+        // Check if Thumbnail exists
+        if (config.ThumbnailFileName != null && thumbnail == null) {
+            throw new ContainerPathNotFoundException(config.ThumbnailFileName, "thumbnail");
+        }
+
+        // Check if entry point executable exists
+        var entryPointFileName = NormalizePath(config.EntryPoint);
+        if (files.FirstOrDefault(f => f.PathInContainer.Equals(entryPointFileName, StringComparison.OrdinalIgnoreCase)) == null) {
+            throw new ContainerPathNotFoundException(config.EntryPoint, "exec");
+        }
+
+        return new ApplicationContainer(config, files, thumbnail);
     }
 
     private static ApplicationContainer FromCcgame(byte[] data) {
