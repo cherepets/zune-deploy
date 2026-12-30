@@ -1,4 +1,5 @@
 using NativeGen;
+using System.Security.Cryptography;
 using ZuneDeploy.Transport.Mtpz;
 using ZuneDeploy.Transport.Ptp;
 using ZuneDeploy.Transport.Usb;
@@ -87,7 +88,7 @@ internal sealed class ZuneConnection {
         if (!mtpzOperations.All(_deviceInfo!.Operations.Contains) || !File.Exists(keyPath)) {
             return Result.ErrorHandshakeFailed;
         }
-        var keys = MtpzKeys.Load(keyPath);
+        var keys = new MtpzKeys(keyPath);
 
         if (_deviceInfo.DeviceProperties.Contains(0xD406)) {
             const string initiator = "zune-deploy - MTPZClassDriver";
@@ -100,20 +101,21 @@ internal sealed class ZuneConnection {
         _ptp.TryRunTransaction(0x9216); // EndTrustedAppSession
         _trustedApp = true;
 
-        var certificate = MtpzCrypto.GenerateCertificateMessage(keys);
-        if (!_ptp.TryRunTransaction(0x9212, [], certificate.Message, out _)) {
+        var challenge = RandomNumberGenerator.GetBytes(16);
+        var certificateMessage = keys.GenerateCertificateMessage(challenge);
+        if (!_ptp.TryRunTransaction(0x9212, [], certificateMessage, out _)) { // SendWMDRMPDAppRequest
             return Result.ErrorHandshakeFailed;
         }
         if (!_ptp.TryRunTransaction(0x9213, [], null, out var response)) { // GetWMDRMPDAppResponse
             return Result.ErrorHandshakeFailed;
         }
-        var cmacKey = MtpzCrypto.VerifyResponse(keys, response!, certificate.Challenge);
-        if (!_ptp.TryRunTransaction(0x9212, [], MtpzCrypto.SignResponse(cmacKey), out _)) {
+        var cmacKey = keys.VerifyResponse(response!, challenge);
+        if (!_ptp.TryRunTransaction(0x9212, [], MtpzKeys.SignResponse(cmacKey), out _)) { // SendWMDRMPDAppRequest
             return Result.ErrorHandshakeFailed;
         }
 
         _ptp.TryRunTransaction(0x1005, 0x10001); // GetStorageInfo
-        return _ptp.TryRunTransaction(0x9220, MtpzCrypto.SignSessionRequest(cmacKey)) // XNAOpenSession
+        return _ptp.TryRunTransaction(0x9220, MtpzKeys.SignSessionRequest(cmacKey)) // XNAOpenSession
             ? Result.Ok
             : Result.ErrorHandshakeFailed;
     }
