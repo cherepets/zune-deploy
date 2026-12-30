@@ -14,17 +14,16 @@ internal sealed class PtpSession(ITransport transport) {
     private int _rxLength;
     private uint _nextTransactionId;
 
-    public bool TryRunTransaction(PtpOperation operation, params uint[] parameters) {
-        return TryRunTransaction(operation, parameters, null, out _);
-    }
+    public (bool Ok, byte[] Data) RunTransaction(PtpOperation operation, uint[]? parameters = null, byte[]? dataOut = null) {
+        const ushort OK = 0x2001;
+        const ushort XnaStatusOk = 0xA221;
 
-    public bool TryRunTransaction(PtpOperation operation, uint[] parameters, byte[]? dataOut, out byte[]? dataIn) {
-        dataIn = null;
+        byte[] dataIn = [];
         // 0 = OpenSession
         uint tid = operation == PtpOperation.OpenSession ? 0 : _nextTransactionId;
         _nextTransactionId = tid + 1;
 
-        transport.Write(Container(TypeCommand, operation, tid, parameters, 0), TimeoutMs);
+        transport.Write(Container(TypeCommand, operation, tid, parameters ?? [], 0), TimeoutMs);
 
         if (dataOut != null) {
             // We need the data header and payload
@@ -54,7 +53,7 @@ internal sealed class PtpSession(ITransport transport) {
             if (type == TypeData) {
                 dataIn = payload;
             } else if (type == TypeResponse) {
-                return code == 0x2001 || code == 0xA221;
+                return new (code == OK || code == XnaStatusOk, dataIn);
             }
         }
     }

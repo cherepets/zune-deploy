@@ -66,18 +66,22 @@ internal sealed class ZuneConnection {
     private Result Connect() {
         const uint DeviceIdentification = 0xD21A;
 
-        _ptp.TryRunTransaction(PtpOperation.OpenSession, 1);
+        _ptp.RunTransaction(PtpOperation.OpenSession, parameters: [1]);
 
-        if (!_ptp.TryRunTransaction(PtpOperation.GetDeviceInfo, [], null, out var deviceInfo)) {
+        var (deviceInfoOk, deviceInfo) = _ptp.RunTransaction(PtpOperation.GetDeviceInfo);
+        if (!deviceInfoOk) {
             return Result.ErrorConnectionFailed;
         }
-        _deviceInfo = DeviceInfo.Parse(deviceInfo!);
+        _deviceInfo = DeviceInfo.Parse(deviceInfo);
 
-        _ptp.TryRunTransaction(PtpOperation.GetDevicePropValue, [DeviceIdentification], null, out var identification);
-        DeviceFamily = identification![3];
+        var (identificationOk, identification) = _ptp.RunTransaction(PtpOperation.GetDevicePropValue, parameters: [DeviceIdentification]);
+        if (!identificationOk) {
+            return Result.ErrorConnectionFailed;
+        }
+        DeviceFamily = identification[3];
 
         // Fail if session not authenticated
-        if (_ptp.TryRunTransaction(PtpOperation.XNAOpenSession)) {
+        if (_ptp.RunTransaction(PtpOperation.XNAOpenSession).Ok) {
             return Result.Ok;
         }
         return Authenticate();
@@ -108,27 +112,31 @@ internal sealed class ZuneConnection {
             var value = new byte[1 + (initiator.Length + 1) * 2];
             value[0] = (byte)(initiator.Length + 1);
             System.Text.Encoding.Unicode.GetBytes(initiator, 0, initiator.Length, value, 1);
-            _ptp.TryRunTransaction(PtpOperation.SetDevicePropValue, [SessionInitiatorVersionInfo], value, out _);
+            _ptp.RunTransaction(PtpOperation.SetDevicePropValue, parameters: [SessionInitiatorVersionInfo], dataOut: value);
         }
 
-        _ptp.TryRunTransaction(PtpOperation.EndTrustedAppSession);
+        _ptp.RunTransaction(PtpOperation.EndTrustedAppSession);
         _trustedApp = true;
 
         var challenge = RandomNumberGenerator.GetBytes(16);
         var certificateMessage = keys.GenerateCertificateMessage(challenge);
-        if (!_ptp.TryRunTransaction(PtpOperation.SendWMDRMPDAppRequest, [], certificateMessage, out _)) {
-            return Result.ErrorHandshakeFailed;
-        }
-        if (!_ptp.TryRunTransaction(PtpOperation.GetWMDRMPDAppResponse, [], null, out var response)) {
-            return Result.ErrorHandshakeFailed;
-        }
-        var cmacKey = keys.VerifyResponse(response!, challenge);
-        if (!_ptp.TryRunTransaction(PtpOperation.SendWMDRMPDAppRequest, [], MtpzKeys.SignResponse(cmacKey), out _)) {
+        if (!_ptp.RunTransaction(PtpOperation.SendWMDRMPDAppRequest, dataOut: certificateMessage).Ok) {
             return Result.ErrorHandshakeFailed;
         }
 
-        _ptp.TryRunTransaction(PtpOperation.GetStorageInfo, ZuneStorageId);
-        return _ptp.TryRunTransaction(PtpOperation.XNAOpenSession, MtpzKeys.SignSessionRequest(cmacKey))
+        var (getResponseOk, getResponse) = _ptp.RunTransaction(PtpOperation.GetWMDRMPDAppResponse);
+        if (!getResponseOk) {
+            return Result.ErrorHandshakeFailed;
+        }
+
+        var cmacKey = keys.VerifyResponse(getResponse, challenge);
+        var (setResponseOk, _) = _ptp.RunTransaction(PtpOperation.SendWMDRMPDAppRequest, dataOut: MtpzKeys.SignResponse(cmacKey));
+        if (!setResponseOk) {
+            return Result.ErrorHandshakeFailed;
+        }
+
+        _ptp.RunTransaction(PtpOperation.GetStorageInfo, parameters: [ZuneStorageId]);
+        return _ptp.RunTransaction(PtpOperation.XNAOpenSession, parameters: MtpzKeys.SignSessionRequest(cmacKey)).Ok
             ? Result.Ok
             : Result.ErrorHandshakeFailed;
     }
@@ -136,17 +144,15 @@ internal sealed class ZuneConnection {
     public Result PollData(Span<byte> buffer, out int bytesRead) {
         bytesRead = 0;
         try {
-            if (!_ptp.TryRunTransaction(PtpOperation.XNAReceiveData, [], null, out var data)) {
+            var response = _ptp.RunTransaction(PtpOperation.XNAReceiveData);
+            if (!response.Ok) {
                 return Result.ErrorReadFailed;
             }
-            if (data == null) {
-                return Result.Ok;
-            }
-            bytesRead = data.Length;
-            if (buffer.Length < data.Length) {
+            bytesRead = response.Data.Length;
+            if (buffer.Length < response.Data.Length) {
                 return Result.ErrorBufferTooSmall;
             }
-            data.CopyTo(buffer);
+            response.Data.CopyTo(buffer);
             return Result.Ok;
         } catch {
             return Result.ErrorReadFailed;
@@ -155,7 +161,7 @@ internal sealed class ZuneConnection {
 
     public Result SendData(ReadOnlySpan<byte> data) {
         try {
-            return _ptp.TryRunTransaction(PtpOperation.XNASendData, [], data.ToArray(), out _) ? Result.Ok : Result.ErrorSendFailed;
+            return _ptp.RunTransaction(PtpOperation.XNASendData, dataOut: data.ToArray()).Ok ? Result.Ok : Result.ErrorSendFailed;
         } catch {
             return Result.ErrorSendFailed;
         }
@@ -172,7 +178,7 @@ internal sealed class ZuneConnection {
             : [PtpOperation.XNACloseSession, PtpOperation.CloseSession];
         foreach (var operation in operations) {
             try {
-                _ptp.TryRunTransaction(operation);
+                _ptp.RunTransaction(operation);
             } catch {
                 // Ignore I guess?
             }
