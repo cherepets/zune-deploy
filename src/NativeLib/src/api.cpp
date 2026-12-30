@@ -25,6 +25,9 @@ auto OpenTransport(std::uint16_t vendorId, std::uint16_t productId, ZuneTranspor
             }
 
             auto device = desc->TryOpen(context);
+
+            // Another process has the device open,
+            // might be other reasons too like device started rebooting or got disconnected after discovery 
             if (!device) {
                 foundButNotOpened = true;
                 continue;
@@ -32,7 +35,6 @@ auto OpenTransport(std::uint16_t vendorId, std::uint16_t productId, ZuneTranspor
 
             auto conf = desc->GetConfiguration(0);
             if (conf->GetInterfaceCount() == 0) {
-                // Will it work in mac?
                 int index = conf->GetIndex();
                 conf.reset();
                 device->SetConfiguration(index);
