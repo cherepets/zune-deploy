@@ -26,7 +26,7 @@ public class ContainerFile {
 
     public static ReadOnlyCollection<ContainerFile> CollectFromFolder(string root) {
         return Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories)
-            .Select(f => FromDisk(root, f))
+            .Select(f => ContainerFile.FromDisk(root, f))
             .ToList()
             .AsReadOnly();
     }
