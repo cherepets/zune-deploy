@@ -14,14 +14,14 @@ internal sealed class PtpSession(ITransport transport) {
     private int _rxLength;
     private uint _nextTransactionId;
 
-    public bool TryRunTransaction(ushort operation, params uint[] parameters) {
+    public bool TryRunTransaction(PtpOperation operation, params uint[] parameters) {
         return TryRunTransaction(operation, parameters, null, out _);
     }
 
-    public bool TryRunTransaction(ushort operation, uint[] parameters, byte[]? dataOut, out byte[]? dataIn) {
+    public bool TryRunTransaction(PtpOperation operation, uint[] parameters, byte[]? dataOut, out byte[]? dataIn) {
         dataIn = null;
         // 0 = OpenSession
-        uint tid = operation == 0x1002 ? 0 : _nextTransactionId;
+        uint tid = operation == PtpOperation.OpenSession ? 0 : _nextTransactionId;
         _nextTransactionId = tid + 1;
 
         transport.Write(Container(TypeCommand, operation, tid, parameters, 0), TimeoutMs);
@@ -62,11 +62,11 @@ internal sealed class PtpSession(ITransport transport) {
     /// <summary>
     /// Container header and parameters
     /// </summary>
-    private static byte[] Container(ushort type, ushort code, uint tid, uint[] parameters, int payloadLength) {
+    private static byte[] Container(ushort type, PtpOperation operation, uint tid, uint[] parameters, int payloadLength) {
         var container = new byte[12 + parameters.Length * 4];
         BinaryPrimitives.WriteUInt32LittleEndian(container, (uint)(container.Length + payloadLength));
         BinaryPrimitives.WriteUInt16LittleEndian(container.AsSpan(4), type);
-        BinaryPrimitives.WriteUInt16LittleEndian(container.AsSpan(6), code);
+        BinaryPrimitives.WriteUInt16LittleEndian(container.AsSpan(6), (ushort)operation);
         BinaryPrimitives.WriteUInt32LittleEndian(container.AsSpan(8), tid);
         for (int i = 0; i < parameters.Length; i++) {
             BinaryPrimitives.WriteUInt32LittleEndian(container.AsSpan(12 + i * 4), parameters[i]);

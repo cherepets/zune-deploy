@@ -6,7 +6,7 @@ namespace ZuneDeploy.Transport.Ptp;
 /// Operations and Properties from GetDeviceInfo()
 /// </summary>
 internal sealed class DeviceInfo {
-    public required HashSet<ushort> Operations { get; init; }
+    public required HashSet<PtpOperation> Operations { get; init; }
     public required HashSet<ushort> DeviceProperties { get; init; }
 
     public static DeviceInfo Parse(byte[] data) {
@@ -26,7 +26,7 @@ internal sealed class DeviceInfo {
         p += 2 + 4 + 2;         // standard version, vendor extension id, vendor extension version
         p += 1 + data[p] * 2;   // vendor extension description (PTP string)
         p += 2;                 // functional mode
-        var operations = ReadArray16();
+        var operations = ReadArray16().Select(o => (PtpOperation)o).ToHashSet();
         ReadArray16();          // events
         var properties = ReadArray16();
 

@@ -23,12 +23,14 @@ internal sealed class ZuneConnection {
     public byte DeviceFamily { get; private set; }
 
     public static Result Open(out ZuneConnection? connection) {
+        const ushort ZuneVendorId = 0x045E;
+        const ushort ZuneHDProductId = 0x063E;
+        const ushort ZuneSDProductId = 0x0710;
+
         connection = null;
-        // Try Zune HD
-        var result = OpenTransport(0x045E, 0x063E, out var transport);
-        // SD?
+        var result = OpenTransport(ZuneVendorId, ZuneHDProductId, out var transport);
         if (result == Result.ErrorNoDevice) {
-            result = OpenTransport(0x045E, 0x0710, out transport);
+            result = OpenTransport(ZuneVendorId, ZuneSDProductId, out transport);
         }
         if (result != Result.Ok) {
             return result;
@@ -62,25 +64,36 @@ internal sealed class ZuneConnection {
     }
 
     private Result Connect() {
-        _ptp.TryRunTransaction(0x1002, 1); // OpenSession
+        const uint DeviceIdentification = 0xD21A;
 
-        if (!_ptp.TryRunTransaction(0x1001, [], null, out var deviceInfo)) { // GetDeviceInfo
+        _ptp.TryRunTransaction(PtpOperation.OpenSession, 1);
+
+        if (!_ptp.TryRunTransaction(PtpOperation.GetDeviceInfo, [], null, out var deviceInfo)) {
             return Result.ErrorConnectionFailed;
         }
         _deviceInfo = DeviceInfo.Parse(deviceInfo!);
 
-        _ptp.TryRunTransaction(0x1015, [0xD21A], null, out var identification); // GetDevicePropValue
+        _ptp.TryRunTransaction(PtpOperation.GetDevicePropValue, [DeviceIdentification], null, out var identification);
         DeviceFamily = identification![3];
 
         // Fail if session not authenticated
-        if (_ptp.TryRunTransaction(0x9220)) { // XNAOpenSession
+        if (_ptp.TryRunTransaction(PtpOperation.XNAOpenSession)) {
             return Result.Ok;
         }
         return Authenticate();
     }
 
     private Result Authenticate() {
-        ushort[] mtpzOperations = [0x9212, 0x9213, 0x9214, 0x9215, 0x9216];
+        const ushort SessionInitiatorVersionInfo = 0xd406;
+        const uint ZuneStorageId = 0x10001;
+
+        PtpOperation[] mtpzOperations = [
+            PtpOperation.SendWMDRMPDAppRequest,
+            PtpOperation.GetWMDRMPDAppResponse,
+            PtpOperation.EnableTrustedFilesOperations,
+            PtpOperation.DisableTrustedFilesOperations,
+            PtpOperation.EndTrustedAppSession,
+        ];
         var keyPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".mtpz-data");
         if (!File.Exists(keyPath)) {
             keyPath = ".mtpz-data";
@@ -90,32 +103,32 @@ internal sealed class ZuneConnection {
         }
         var keys = new MtpzKeys(keyPath);
 
-        if (_deviceInfo.DeviceProperties.Contains(0xD406)) {
+        if (_deviceInfo.DeviceProperties.Contains(SessionInitiatorVersionInfo)) {
             const string initiator = "zune-deploy - MTPZClassDriver";
             var value = new byte[1 + (initiator.Length + 1) * 2];
             value[0] = (byte)(initiator.Length + 1);
             System.Text.Encoding.Unicode.GetBytes(initiator, 0, initiator.Length, value, 1);
-            _ptp.TryRunTransaction(0x1016, [0xD406], value, out _); // SetDevicePropValue
+            _ptp.TryRunTransaction(PtpOperation.SetDevicePropValue, [SessionInitiatorVersionInfo], value, out _);
         }
 
-        _ptp.TryRunTransaction(0x9216); // EndTrustedAppSession
+        _ptp.TryRunTransaction(PtpOperation.EndTrustedAppSession);
         _trustedApp = true;
 
         var challenge = RandomNumberGenerator.GetBytes(16);
         var certificateMessage = keys.GenerateCertificateMessage(challenge);
-        if (!_ptp.TryRunTransaction(0x9212, [], certificateMessage, out _)) { // SendWMDRMPDAppRequest
+        if (!_ptp.TryRunTransaction(PtpOperation.SendWMDRMPDAppRequest, [], certificateMessage, out _)) {
             return Result.ErrorHandshakeFailed;
         }
-        if (!_ptp.TryRunTransaction(0x9213, [], null, out var response)) { // GetWMDRMPDAppResponse
+        if (!_ptp.TryRunTransaction(PtpOperation.GetWMDRMPDAppResponse, [], null, out var response)) {
             return Result.ErrorHandshakeFailed;
         }
         var cmacKey = keys.VerifyResponse(response!, challenge);
-        if (!_ptp.TryRunTransaction(0x9212, [], MtpzKeys.SignResponse(cmacKey), out _)) { // SendWMDRMPDAppRequest
+        if (!_ptp.TryRunTransaction(PtpOperation.SendWMDRMPDAppRequest, [], MtpzKeys.SignResponse(cmacKey), out _)) {
             return Result.ErrorHandshakeFailed;
         }
 
-        _ptp.TryRunTransaction(0x1005, 0x10001); // GetStorageInfo
-        return _ptp.TryRunTransaction(0x9220, MtpzKeys.SignSessionRequest(cmacKey)) // XNAOpenSession
+        _ptp.TryRunTransaction(PtpOperation.GetStorageInfo, ZuneStorageId);
+        return _ptp.TryRunTransaction(PtpOperation.XNAOpenSession, MtpzKeys.SignSessionRequest(cmacKey))
             ? Result.Ok
             : Result.ErrorHandshakeFailed;
     }
@@ -123,7 +136,7 @@ internal sealed class ZuneConnection {
     public Result PollData(Span<byte> buffer, out int bytesRead) {
         bytesRead = 0;
         try {
-            if (!_ptp.TryRunTransaction(0x9223, [], null, out var data)) { // XNAReceiveData
+            if (!_ptp.TryRunTransaction(PtpOperation.XNAReceiveData, [], null, out var data)) {
                 return Result.ErrorReadFailed;
             }
             if (data == null) {
@@ -142,14 +155,21 @@ internal sealed class ZuneConnection {
 
     public Result SendData(ReadOnlySpan<byte> data) {
         try {
-            return _ptp.TryRunTransaction(0x9222, [], data.ToArray(), out _) ? Result.Ok : Result.ErrorSendFailed; // XNASendData
+            return _ptp.TryRunTransaction(PtpOperation.XNASendData, [], data.ToArray(), out _) ? Result.Ok : Result.ErrorSendFailed;
         } catch {
             return Result.ErrorSendFailed;
         }
     }
 
     public void Close() {
-        ushort[] operations = _trustedApp ? [0x9221, 0x9215, 0x9216, 0x1003] : [0x9221, 0x1003];
+        PtpOperation[] operations = _trustedApp
+            ? [
+                PtpOperation.XNACloseSession,
+                PtpOperation.DisableTrustedFilesOperations,
+                PtpOperation.EndTrustedAppSession,
+                PtpOperation.CloseSession,
+            ]
+            : [PtpOperation.XNACloseSession, PtpOperation.CloseSession];
         foreach (var operation in operations) {
             try {
                 _ptp.TryRunTransaction(operation);
