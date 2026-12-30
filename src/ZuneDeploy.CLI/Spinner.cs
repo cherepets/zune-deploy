@@ -82,7 +82,7 @@ public static class Spinner {
         lock (_lock) {
             Console.SetCursorPosition(0, _spinnerRow);
             _originalOut.WriteLine($"{line.PadRight(_lastLenght)}");
-            _spinnerRow++;
+            _spinnerRow = Console.CursorTop;
             DrawSpinner();
         }
     }

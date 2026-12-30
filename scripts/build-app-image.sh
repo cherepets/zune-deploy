@@ -30,7 +30,6 @@ dotnet publish -c Release -r linux-x64 --self-contained true -o $DOTNET_PUBLISH_
 # Setup AppImage
 mkdir -p $APPIMAGE_BIN
 mv $DOTNET_PUBLISH_DIR/* $APPIMAGE_BIN
-cp docs/.mtpz-data $APPIMAGE_ROOT
 
 # Fix loader path
 patchelf --set-rpath '$ORIGIN' "$APPIMAGE_BIN/libzune-deploy-native.so"

@@ -32,9 +32,6 @@ dotnet build
 ```
 
 ## Usage
-First, make sure that a `.mtpz-data` file is located in your home directory (`%USERPROFILE%` on Windows).
-You can find a copy of the `.mtpz-data` file in the `docs` folder.
-
 To deploy a Deploy Kit folder to a Zune you can use the `deploy` subcommand.
 This will automatically deploy the XNA runtime and all files in the provided folder:
 

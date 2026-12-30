@@ -23,48 +23,28 @@ using System.Security.Cryptography;
 namespace ZuneDeploy.Transport.Mtpz;
 
 /// <summary>
-/// Private key and certificate from .mtpz-data (TrustedApp::Keys struct)
+/// Private key and certificate (TrustedApp::Keys struct)
 /// </summary>
-internal sealed class MtpzKeys {
+internal class MtpzKeys {
     /// <summary>
     /// mod from TrustedApp::Keys
     /// </summary>
-    public BigInteger Modulus { get; private set; }
+    public BigInteger Modulus { get; protected set; }
 
     /// <summary>
     /// pkey from TrustedApp::Keys
     /// </summary>
-    public BigInteger PrivateExponent { get; private set; }
+    public BigInteger PrivateExponent { get; protected set; }
 
     /// <summary>
     /// certificate from TrustedApp::Keys
     /// </summary>
-    public byte[] Certificate { get; private set; }
+    public byte[] Certificate { get; protected set; } = [];
 
     /// <summary>
     /// RSA_size(rsa) in TrustedApp (modulus length in bytes)
     /// </summary>
-    public int RsaSize { get; private set; }
-
-    /// <summary>
-    /// TrustedApp::LoadKeys
-    /// Read from .mtpz-data file, hex values by lines:
-    /// - exp, public exponent
-    /// - skey // not needed
-    /// - mod
-    /// - pkey
-    /// - certificate
-    /// </summary>
-    /// <param name="path">.mtpz-data file path</param>
-    public MtpzKeys(string path) {
-        var lines = File.ReadAllLines(path).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
-        var modulus = Convert.FromHexString(lines[2]);
-        Modulus = new BigInteger(modulus, isUnsigned: true, isBigEndian: true);
-        PrivateExponent = new BigInteger(Convert.FromHexString(lines[3]), isUnsigned: true, isBigEndian: true);
-        Certificate = Convert.FromHexString(lines[4]);
-        // Ignore leading zeros
-        RsaSize = modulus.SkipWhile(b => b == 0).Count();
-    }
+    public int RsaSize { get; protected set; }
 
     /// <summary>
     /// TrustedApp::Keys::GenerateCertificateMessage
