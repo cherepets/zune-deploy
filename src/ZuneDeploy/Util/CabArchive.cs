@@ -4,46 +4,61 @@ using System.Text;
 
 namespace ZuneDeploy.Util;
 
+/// <summary>
+/// Microsoft Cabinet archive-file format
+/// <see href="https://learn.microsoft.com/en-us/windows/win32/msi/cabinet-files"/>
+/// </summary>
 internal static class CabArchive {
-    public static Dictionary<string, byte[]> Read(byte[] cab) {
+    /// <summary>
+    /// Read Cabinet file
+    /// </summary>
+    /// <param name="data">Bytes of a fully loaded .cab file</param>
+    /// <returns>
+    /// Files from the archive in a dictionary with 
+    /// Key = file relative path
+    /// Value = file bytes
+    /// </returns>
+    /// <exception cref="InvalidDataException">Thrown when reading Cabinet file fails</exception>
+    public static Dictionary<string, byte[]> Read(byte[] data) {
         try {
-            int filesOffset = Int32(cab, 16);
-            ushort folderCount = UInt16(cab, 26);
-            ushort fileCount = UInt16(cab, 28);
-            ushort flags = UInt16(cab, 30);
+            int filesOffset = Int32(data, 16);
+            ushort folderCount = UInt16(data, 26);
+            ushort fileCount = UInt16(data, 28);
+            ushort flags = UInt16(data, 30);
 
             int position = 36;
             int folderReserve = 0, blockReserve = 0;
             if ((flags & 4) != 0) { // has reserved fields
-                folderReserve = cab[position + 2];
-                blockReserve = cab[position + 3];
-                position += 4 + UInt16(cab, position);
+                folderReserve = data[position + 2];
+                blockReserve = data[position + 3];
+                position += 4 + UInt16(data, position);
             }
 
             var folders = new byte[folderCount][];
             for (int i = 0; i < folderCount; i++) {
-                folders[i] = ReadFolder(cab, Int32(cab, position), UInt16(cab, position + 4), UInt16(cab, position + 6), blockReserve);
+                folders[i] = ReadFolder(data, Int32(data, position), UInt16(data, position + 4), UInt16(data, position + 6), blockReserve);
                 position += 8 + folderReserve;
             }
 
             var files = new Dictionary<string, byte[]>();
             position = filesOffset;
             for (int i = 0; i < fileCount; i++) {
-                int size = Int32(cab, position);
-                int offset = Int32(cab, position + 4);
-                ushort folder = UInt16(cab, position + 8);
+                int size = Int32(data, position);
+                int offset = Int32(data, position + 4);
+                ushort folder = UInt16(data, position + 8);
                 position += 16;
-                int nameLength = cab.AsSpan(position).IndexOf((byte)0);
-                var name = Encoding.UTF8.GetString(cab, position, nameLength);
+                int nameLength = data.AsSpan(position).IndexOf((byte)0);
+                var name = Encoding.UTF8.GetString(data, position, nameLength);
                 position += nameLength + 1;
                 files[name] = folders[folder].AsSpan(offset, size).ToArray();
             }
             return files;
-        } catch (Exception e) when (e is ArgumentException or IndexOutOfRangeException or OverflowException) {
+        } catch (Exception e) {
             throw new InvalidDataException("The cab is damaged", e);
         }
     }
 
+    // Read all bytes from folder, then each file would be read as span from this array
     private static byte[] ReadFolder(byte[] cab, int position, ushort blockCount, ushort compression, int blockReserve) {
         bool isZip = (compression & 0xF) == 1;
 
@@ -63,6 +78,7 @@ internal static class CabArchive {
         return folder.ToArray();
     }
 
+    // Decompress deflate data
     private static byte[] Inflate(ReadOnlySpan<byte> data, ushort size, byte[] previous) {
         var input = new MemoryStream();
         var header = new byte[5];
