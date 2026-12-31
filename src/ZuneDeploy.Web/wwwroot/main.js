@@ -1,0 +1,66 @@
+import { dotnet } from './_framework/dotnet.js';
+import * as webusb from './webusb.js';
+
+const filters = [
+    { vendorId: 0x045E, productId: 0x063E }, // hd
+    { vendorId: 0x045E, productId: 0x0710 }, // sd
+];
+
+const element = id => document.getElementById(id);
+const fileInput = element('file');
+const button = element('install');
+
+function log(message) {
+    element('log').textContent += message + '\n';
+}
+
+let ready = false;
+let installing = false;
+
+function updateButton() {
+    button.disabled = !ready || installing || !fileInput.files[0];
+}
+
+function progress(file, fraction) {
+    // TODO: dododo
+}
+
+async function start() {
+    if (!navigator.usb) {
+        element('app').hidden = true;
+        element('unsupported').hidden = false;
+        return;
+    }
+
+    const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
+    setModuleImports('webusb', webusb);
+    setModuleImports('page', { log, progress });
+    const exports = await getAssemblyExports(getConfig().mainAssemblyName);
+
+    button.addEventListener('click', () => install(exports.ZuneDeploy.Web.Wasm.Install));
+    fileInput.addEventListener('change', updateButton);
+    ready = true;
+    updateButton();
+}
+
+async function install(installApp) {
+    element('log').textContent = '';
+    const file = fileInput.files[0];
+    installing = true;
+    updateButton();
+    try {
+        await navigator.usb.requestDevice({ filters });
+        await installApp(file.name, new Uint8Array(await file.arrayBuffer()), document.baseURI);
+    } catch (e) {
+        console.error(e);
+        log(`Deploy Failed: ${e.message}`);
+    } finally {
+        installing = false;
+        updateButton();
+    }
+}
+
+start().catch(e => {
+    console.error(e);
+    log(`Failed to start: ${e.message}`);
+});

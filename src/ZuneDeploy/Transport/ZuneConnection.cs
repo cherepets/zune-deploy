@@ -43,11 +43,13 @@ internal sealed class ZuneConnection {
         return zune;
     }
 
-    private static Task<ITransport> OpenTransportAsync(ushort vendorId, ushort productId) {
-        if (OperatingSystem.IsWindows()) {
-            return Task.FromResult<ITransport>(WinUsbTransport.Open(vendorId, productId));
+    private static async Task<ITransport> OpenTransportAsync(ushort vendorId, ushort productId) {
+        if (OperatingSystem.IsBrowser()) {
+            return await WebUsbTransport.OpenAsync(vendorId, productId);
+        } else if (OperatingSystem.IsWindows()) {
+            return WinUsbTransport.Open(vendorId, productId);
         } else {
-            return Task.FromResult<ITransport>(AftlTransport.Open(vendorId, productId));
+            return AftlTransport.Open(vendorId, productId);
         }
     }
 

@@ -1,5 +1,6 @@
 <Solution>
     <Project Path="src/ZuneDeploy.CLI/ZuneDeploy.CLI.csproj" />
+    <Project Path="src/ZuneDeploy.Web/ZuneDeploy.Web.csproj" />
     <Project Path="src/ZuneDeploy.Tests/ZuneDeploy.Tests.csproj" />
     <Project Path="src/SourceGenerators/SourceGenerators.csproj" />
     <Project Path="src/ZuneDeploy/ZuneDeploy.csproj" />

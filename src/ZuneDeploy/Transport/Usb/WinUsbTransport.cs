@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 namespace ZuneDeploy.Transport.Usb;
 
 /// <summary>
-/// WinUSB transport (Windows).
+/// WinUSB transport (Windows only)
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal sealed partial class WinUsbTransport : ITransport {
