@@ -61,8 +61,7 @@ internal static class DeployApplicationCommand {
 
         var container = collection.GetLatestContainerForToken(runtimeToken, zune.DeviceFamily)
             ?? throw new Exception($@"Failed to find runtime container '{runtimeToken}'.
-Please deploy the runtime manually or provide the runtime at one of the following paths:
-{String.Join("\n", collection.SearchPaths)}");
+Please deploy the runtime manually.");
 
         if (printContainerInfo) {
             Console.Write(container.ToString());
