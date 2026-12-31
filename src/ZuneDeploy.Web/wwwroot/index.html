@@ -4,35 +4,79 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Zune Deploy</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Didact+Gothic&family=Google+Sans+Code:ital,wght,MONO@0,300..800,1;1,300..800,1&display=swap" rel="stylesheet">
     <style>
         :root {
             color-scheme: light dark;
-        }
-
-        body {
-            font: 16px system-ui;
-            max-width: 40rem;
-            margin: 3rem auto;
-            padding: 0 1rem;
-        }
-
-        pre {
-            white-space: pre-wrap;
-            overflow-wrap: anywhere;
-            padding-top: 1rem;
+            font-family: "Didact Gothic", sans-serif;
         }
 
         [hidden] {
             display: none !important;
         }
 
-        #unsupported {
+        #app, #unsupported {
             position: fixed;
             inset: 0;
+            display: grid;
+        }
+
+        #app {
+            /* pixel size from zune.svg */
+            --zuxel: max(36rem / 3220, min(80dvh / 3220, 80vw / 1650));
+            grid-template-rows: minmax(8rem, 3fr) auto minmax(1rem, 1fr);
+            justify-items: center;
+            overflow: hidden auto;
+            color-scheme: dark;
+            background: #000;
+            color: #fff;
+        }
+
+        #app h1 {
+            place-self: end start;
+            margin: 0 0 0 min(10vw, 50% - 825 * var(--zuxel) - 0.03em);
+            font-size: 6em;
+            font-weight: 400;
+            overflow: hidden;
+            white-space: nowrap;
+        }
+
+        #zune {
+            box-sizing: border-box;
+            width: calc(1650 * var(--zuxel));
+            height: calc(3220 * var(--zuxel));
+            padding: calc(220 * var(--zuxel)) calc(200 * var(--zuxel) + 1rem) calc(760 * var(--zuxel) + 1rem);
             display: flex;
             flex-direction: column;
-            align-items: center;
-            justify-content: center;
+            background: url(zune.svg) center / contain no-repeat;
+        }
+
+        #zune, #zune *, #file::file-selector-button {
+            font-family: "Google Sans Code", monospace;
+            font-variation-settings: "MONO" 1;
+        }
+
+        #file {
+            max-width: 100%;
+        }
+
+        #install {
+            align-self: start;
+        }
+
+        #log {
+            flex: 1;
+            margin: 0;
+            overflow-y: auto;
+            font-size: 13px;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        #unsupported {
+            place-content: center;
             text-align: center;
             padding: 1rem;
         }
@@ -40,20 +84,25 @@
 </head>
 <body>
     <div id="app">
-        <h1>Zune Deploy</h1>
-        <p>
-            <b>.ccgame</b> or <b>[Deploy Kit].zip</b>:
-        </p>
-        <p>
-            <input type="file" id="file" accept=".ccgame,.zip">
-        </p>
-        <button id="install" disabled>Install</button>
-        <pre id="log" role="log"></pre>
+        <h1>zune deploy</h1>
+        <div id="zune">
+            <p>
+                <b>.ccgame</b> or <b>[Deploy Kit].zip</b>:
+            </p>
+            <p>
+                <input type="file" id="file" accept=".ccgame,.zip">
+            </p>
+            <button id="install" disabled>Install</button>
+            <p><progress id="progress" value="0" max="1" hidden></progress></p>
+            <pre id="log" role="log" tabindex="0"></pre>
+        </div>
     </div>
     <div id="unsupported" hidden>
         <h1>Browser not supported</h1>
         <p>Your browser doesn't support WebUSB.</p>
-        <a href="https://www.microsoft.com/en-us/edge">Try Edge?</a>
+        <h2>
+            <a href="https://www.microsoft.com/en-us/edge">Try Edge?</a>
+        </h2>
     </div>
     <script type="module" src="./main.js"></script>
 </body>

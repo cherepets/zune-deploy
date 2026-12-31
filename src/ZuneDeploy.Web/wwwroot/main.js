@@ -9,9 +9,12 @@ const filters = [
 const element = id => document.getElementById(id);
 const fileInput = element('file');
 const button = element('install');
+const progressBar = element('progress');
 
 function log(message) {
-    element('log').textContent += message + '\n';
+    const output = element('log');
+    output.textContent += message + '\n';
+    output.scrollTop = output.scrollHeight;
 }
 
 let ready = false;
@@ -22,7 +25,8 @@ function updateButton() {
 }
 
 function progress(file, fraction) {
-    // TODO: dododo
+    progressBar.value = fraction;
+    progressBar.title = file;
 }
 
 async function start() {
@@ -50,11 +54,13 @@ async function install(installApp) {
     updateButton();
     try {
         await navigator.usb.requestDevice({ filters });
-        await installApp(file.name, new Uint8Array(await file.arrayBuffer()), document.baseURI);
+        progressBar.hidden = false;
+        await installApp(file.name, new Uint8Array(await file.arrayBuffer()));
     } catch (e) {
         console.error(e);
         log(`Deploy Failed: ${e.message}`);
     } finally {
+        progressBar.hidden = true;
         installing = false;
         updateButton();
     }
