@@ -10,13 +10,11 @@ namespace ZuneDeploy.Web;
 
 public static partial class Wasm {
     [JSExport]
-    internal static async Task Install(string fileName, byte[] appFile, string baseUrl) {
+    internal static async Task Install(string fileName, byte[] appFile) {
         var path = Path.Combine(Directory.CreateTempSubdirectory().FullName, Path.GetFileName(fileName));
         await File.WriteAllBytesAsync(path, appFile);
         var app = ApplicationContainer.FromFile(new FileInfo(path));
         Page.Log($"Imported '{fileName}'");
-
-        using var http = new HttpClient { BaseAddress = new Uri(baseUrl) };
 
         Page.Log("Connecting to Zune");
         await using var zune = await Zune.ConnectAsync();
@@ -26,8 +24,29 @@ public static partial class Wasm {
             throw new Exception("Provided Application is not compatible with device");
         }
 
+        await DeployRuntime(zune, app.RuntimeToken);
         await DeployApplication(zune, app);
         await LaunchApplication(zune, app);
+    }
+
+    private static async Task DeployRuntime(Zune zune, string runtimeToken) {
+        var runtime = new RuntimeCollection().GetLatestContainerForToken(runtimeToken, zune.DeviceFamily)
+            ?? throw new Exception($"Failed to find runtime container '{runtimeToken}'.");
+
+        using var channel = await zune.OpenXNARuntimeDeployChannelAsync();
+        if (await channel.IsRuntimeAvailableAsync(runtime)) {
+            Page.Log($"Runtime '{runtime.RuntimeToken}' version=0x{runtime.Version:X} is already available.");
+            return;
+        }
+        Page.Log($"Runtime '{runtime.RuntimeToken}' version=0x{runtime.Version:X} is not available and will be deployed now.");
+
+        await channel.OpenRuntimeContainerAsync(runtime.RuntimeToken, runtime.Version);
+        Page.Log("Opened Runtime Container");
+        foreach (var file in runtime.Files) {
+            await DeployFile(channel, file, content => channel.PutFileInContainerAsync(file.PathInContainer, content));
+        }
+        await channel.CloseRuntimeContainerAsync();
+        Page.Log($"Deployed Runtime token='{runtime.RuntimeToken}' version={runtime.Version:X}");
     }
 
     private static async Task DeployApplication(Zune zune, ApplicationContainer app) {

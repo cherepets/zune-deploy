@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Reflection;
 
 namespace ZuneDeploy.XNA.Data;
 
@@ -46,6 +47,19 @@ public class ContainerFile {
         return new ContainerFile(
             pathInContainer, 
             () => new MemoryStream(content, writable: false));
+    }
+
+    /// <summary>
+    /// Read <see cref="ContainerFile"/> from embedded resource
+    /// </summary>
+    /// <param name="pathInContainer">Path relative to app container</param>
+    /// <param name="assembly">Assembly containing the resource</param>
+    /// <param name="resourceName">Name of the resource</param>
+    /// <returns></returns>
+    public static ContainerFile FromResource(string pathInContainer, Assembly assembly, string resourceName) {
+        return new ContainerFile(
+            pathInContainer,
+            () => assembly.GetManifestResourceStream(resourceName)!);
     }
 
     /// <summary>

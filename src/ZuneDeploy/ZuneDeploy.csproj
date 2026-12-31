@@ -31,6 +31,11 @@
     <AdditionalFiles Include="..\NativeLib\src/enum.hpp" />
   </ItemGroup>
 
+  <ItemGroup>
+	  <EmbeddedResource Include="Assets/DeployableRuntimes/**"
+						LogicalName="DeployableRuntimes/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <PropertyGroup>
     <NativeLibFile Condition="$([MSBuild]::IsOSPlatform('OSX'))">libzune-deploy-native.dylib</NativeLibFile>
     <NativeLibFile Condition="$([MSBuild]::IsOSPlatform('Linux'))">libzune-deploy-native.so</NativeLibFile>
