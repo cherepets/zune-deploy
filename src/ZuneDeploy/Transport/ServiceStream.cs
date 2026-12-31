@@ -36,7 +36,11 @@ public class ServiceStream : Stream {
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) {
         while (_current == null || _current.Position >= _current.Length) {
-            _current = (await _incomingPackets.Reader.ReadAsync(cancellationToken)).Data;
+            try {
+                _current = (await _incomingPackets.Reader.ReadAsync(cancellationToken)).Data;
+            } catch (ChannelClosedException e) when (e.InnerException != null) {
+                throw e.InnerException;
+            }
         }
 
         return _current.Read(buffer.Span);
@@ -75,6 +79,10 @@ public class ServiceStream : Stream {
 
     internal void InvokeOnBytesWritten(ushort bytes) {
         OnBytesWritten?.Invoke(null, bytes);
+    }
+
+    internal void Abort(Exception error) {
+        _incomingPackets.Writer.TryComplete(error);
     }
 
     /// <summary>

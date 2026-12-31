@@ -16,6 +16,7 @@ public class Client {
 
     private readonly ConcurrentQueue<IWorkItem> _requests = [];
     private readonly Dictionary<byte, IWorkItem> _pendingRequests = [];
+    private volatile Exception? _connectionError;
 
     public DeviceFamily DeviceFamily { private set; get; }
 
@@ -50,6 +51,9 @@ public class Client {
     public async Task<ServiceStream> ConnectToServiceAsync(string serviceId) {
         var request = new OpenStreamRequest { ServiceId = serviceId };
         _requests.Enqueue(request);
+        if (_connectionError != null) {
+            request.Response.TrySetException(_connectionError);
+        }
         // TODO: Implement canceling the request on timeout?
         return await request.Response.Task;
     }
@@ -205,6 +209,12 @@ public class Client {
     private async Task RunAsync() {
         try {
             await PollAndSendDataAsync();
+        } catch (Exception e) {
+            _connectionError = e;
+            foreach (var request in _pendingRequests.Values.Concat(_requests).OfType<OpenStreamRequest>()) {
+                request.Response.TrySetException(e);
+            }
+            _streamCollection.Abort(e);
         } finally {
             if (_connection != null) {
                 // Give the Zune some time

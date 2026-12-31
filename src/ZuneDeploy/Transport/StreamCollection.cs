@@ -161,6 +161,16 @@ internal class StreamCollection() {
         return _streams[streamId].Stream;
     }
 
+    /// <summary>
+    /// Fail all reads, because there was an error.
+    /// </summary>
+    /// <param name="error">Error to give readers</param>
+    public void Abort(Exception error) {
+        foreach (StreamInformation info in _streams.Values.ToArray()) {
+            info.Stream.Abort(error);
+        }
+    }
+
     private byte GetNextStreamId() {
         if (_freeStreamIds.Count > 0) {
             return _freeStreamIds.Dequeue();
