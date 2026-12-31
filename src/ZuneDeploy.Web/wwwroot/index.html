@@ -47,32 +47,82 @@
             box-sizing: border-box;
             width: calc(1650 * var(--zuxel));
             height: calc(3220 * var(--zuxel));
-            padding: calc(220 * var(--zuxel)) calc(200 * var(--zuxel) + 1rem) calc(760 * var(--zuxel) + 1rem);
-            display: flex;
-            flex-direction: column;
+            padding: calc(220 * var(--zuxel)) calc(200 * var(--zuxel)) calc(760 * var(--zuxel));
+            display: grid;
+            grid-template-rows: 1fr calc(400 * var(--zuxel)) 1fr;
             background: url(zune.svg) center / contain no-repeat;
-        }
-
-        #zune, #zune *, #file::file-selector-button {
             font-family: "Google Sans Code", monospace;
             font-variation-settings: "MONO" 1;
         }
 
-        #file {
-            max-width: 100%;
+        #zune p {
+            grid-area: 3 / 1;
+            place-self: end;
+            margin: 1rem;
+            text-align: right;
+            pointer-events: none;
         }
 
         #install {
-            align-self: start;
+            grid-area: 1 / 1 / -1 / -1;
+            position: relative;
+            border: 0;
+            background: url(plus-circle.svg) center / calc(480 * var(--zuxel)) no-repeat;
+            outline-offset: -0.5rem;
+        }
+
+        #install:enabled, #install:enabled ~ #log {
+            cursor: pointer;
+        }
+
+        #install::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: inherit;
+            transition: filter 0.2s;
+        }
+
+        #install:enabled:is(:hover, :focus-visible, :has(~ #log:hover))::before {
+            filter: blur(calc(64 * var(--zuxel)));
+        }
+
+        #progress {
+            grid-area: 3 / 1;
+            align-self: end;
+            width: 100%;
+            height: calc(150 * var(--zuxel));
+            appearance: none;
+            pointer-events: none;
+        }
+
+        #progress::-webkit-progress-bar {
+            background: #000;
+        }
+
+        #progress::-webkit-progress-value {
+            transition: width 0.2s linear;
+            background: linear-gradient(to right, #ef5415, #e91a29 15%, #e60a85 30%, #dc18cc 45%, #a84dfc 55%, #3d66fd 65%, #0074ff 75%, #0484f0) 0 0 / calc(1250 * var(--zuxel));
         }
 
         #log {
-            flex: 1;
+            grid-area: 1 / 1;
             margin: 0;
+            padding: 1rem;
             overflow-y: auto;
-            font-size: 13px;
+            scrollbar-width: none;
+            font: inherit;
             white-space: pre-wrap;
             overflow-wrap: anywhere;
+        }
+
+        #install[hidden] ~ #log {
+            grid-row: 1 / -1;
+            margin-bottom: calc(150 * var(--zuxel));
+        }
+
+        #install[hidden] ~ p, #install:not([hidden]) ~ #progress {
+            display: none;
         }
 
         #unsupported {
@@ -86,15 +136,12 @@
     <div id="app">
         <h1>zune deploy</h1>
         <div id="zune">
-            <p>
-                <b>.ccgame</b> or <b>[Deploy Kit].zip</b>:
-            </p>
-            <p>
-                <input type="file" id="file" accept=".ccgame,.zip">
-            </p>
-            <button id="install" disabled>Install</button>
-            <p><progress id="progress" value="0" max="1" hidden></progress></p>
+            <button id="install" aria-label="Select an app to install" disabled></button>
             <pre id="log" role="log" tabindex="0"></pre>
+            <p>
+                <b>.ccgame</b> or <b>[Deploy Kit].zip</b>
+            </p>
+            <progress id="progress"></progress>
         </div>
     </div>
     <div id="unsupported" hidden>

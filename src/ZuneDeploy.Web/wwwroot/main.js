@@ -6,23 +6,21 @@ const filters = [
     { vendorId: 0x045E, productId: 0x0710 }, // sd
 ];
 
+const pickerOptions = {
+    types: [{ description: 'Application', accept: { 'application/octet-stream': ['.ccgame', '.zip'] } }],
+    excludeAcceptAllOption: true,
+};
+
 const element = id => document.getElementById(id);
-const fileInput = element('file');
 const button = element('install');
 const progressBar = element('progress');
+const output = element('log');
 
 function log(message) {
-    const output = element('log');
     output.textContent += message + '\n';
     output.scrollTop = output.scrollHeight;
 }
 
-let ready = false;
-let installing = false;
-
-function updateButton() {
-    button.disabled = !ready || installing || !fileInput.files[0];
-}
 function progress(fraction) {
     progressBar.value = fraction;
 }
@@ -41,27 +39,36 @@ async function start() {
     const exports = await getAssemblyExports(getConfig().mainAssemblyName);
 
     button.addEventListener('click', () => install(exports.ZuneDeploy.Web.Wasm.Install));
-    fileInput.addEventListener('change', updateButton);
-    ready = true;
-    updateButton();
+    output.addEventListener('click', () => {
+        if (getSelection().isCollapsed) {
+            button.click();
+        }
+    });
+    button.disabled = false;
 }
 
 async function install(installApp) {
-    element('log').textContent = '';
-    const file = fileInput.files[0];
-    installing = true;
-    updateButton();
+    button.disabled = true;
     try {
-        await navigator.usb.requestDevice({ filters });
-        progressBar.hidden = false;
+        const [handle] = await showOpenFilePicker(pickerOptions);
+        const file = await handle.getFile();
+        output.textContent = '';
+        progressBar.value = 0;
+        button.hidden = true;
+        const devices = await navigator.usb.getDevices();
+        if (!devices.some(d => filters.some(f => f.vendorId === d.vendorId && f.productId === d.productId))) {
+            await navigator.usb.requestDevice({ filters });
+        }
         await installApp(file.name, new Uint8Array(await file.arrayBuffer()));
     } catch (e) {
-        console.error(e);
-        log(`Deploy Failed: ${e.message}`);
+        if (e.name !== 'AbortError') {
+            console.error(e);
+            output.textContent = e.message.startsWith('USB failed') ? webusb.errorMessage : e.message;
+        }
     } finally {
-        progressBar.hidden = true;
-        installing = false;
-        updateButton();
+        button.hidden = false;
+        button.disabled = false;
+        output.scrollTop = output.scrollHeight;
     }
 }
 

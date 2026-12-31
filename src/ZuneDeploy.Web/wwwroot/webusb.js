@@ -1,3 +1,5 @@
+export let errorMessage = '';
+
 export async function open(vendorId, productId) {
     const device = (await navigator.usb.getDevices())
         .find(d => d.vendorId === vendorId && d.productId === productId);
@@ -29,16 +31,16 @@ export async function open(vendorId, productId) {
 }
 
 export async function write({ device, output }, data, timeoutMs) {
-    await transfer(device, 'write', timeoutMs, () => device.transferOut(output.endpointNumber, data));
+    await transfer(device, timeoutMs, () => device.transferOut(output.endpointNumber, data));
     if (data.length > 0 && data.length % output.packetSize === 0) {
-        await transfer(device, 'write', timeoutMs, () => device.transferOut(output.endpointNumber, new Uint8Array(0))); // end bulk transfer
+        await transfer(device, timeoutMs, () => device.transferOut(output.endpointNumber, new Uint8Array(0))); // end bulk transfer
     }
 }
 
 export async function read(handle, length, timeoutMs) {
     const { device, input } = handle;
     const size = Math.min(length, 64 * 1024);
-    const result = await transfer(device, 'read', timeoutMs,
+    const result = await transfer(device, timeoutMs,
         () => device.transferIn(input.endpointNumber, size - size % input.packetSize));
     handle.data = new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength); // read by GetPropertyAsByteArray in cs
 }
@@ -47,7 +49,7 @@ export function close({ device }) {
     device.close().catch(console.warn);
 }
 
-async function transfer(device, name, timeoutMs, start) {
+async function transfer(device, timeoutMs, start) {
     let timer;
     try {
         const timeout = new Promise((_, reject) => {
@@ -62,8 +64,8 @@ async function transfer(device, name, timeoutMs, start) {
         }
         return result;
     } catch (e) {
-        console.error(`USB ${name} failed:`, e);
-        throw e;
+        errorMessage = `USB failed: ${e}`;
+        throw new Error(errorMessage);
     } finally {
         clearTimeout(timer);
     }
