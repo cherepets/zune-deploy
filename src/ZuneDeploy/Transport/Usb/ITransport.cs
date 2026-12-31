@@ -7,10 +7,10 @@ internal interface ITransport : IDisposable {
     /// <summary>
     /// Sends data
     /// </summary>
-    void Write(ReadOnlySpan<byte> data, int timeoutMs);
+    Task WriteAsync(ReadOnlyMemory<byte> data, int timeoutMs);
 
     /// <summary>
     /// Receive data
     /// </summary>
-    int Read(Span<byte> buffer, int timeoutMs);
+    Task<int> ReadAsync(Memory<byte> buffer, int timeoutMs);
 }

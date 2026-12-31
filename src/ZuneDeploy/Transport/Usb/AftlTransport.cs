@@ -13,24 +13,51 @@ internal sealed partial class AftlTransport : ITransport {
         _handle = handle;
     }
 
-    public static Result Open(ushort vendorId, ushort productId, out AftlTransport? transport) {
+    public static AftlTransport Open(ushort vendorId, ushort productId) {
         var result = (Result)OpenTransport(vendorId, productId, out IntPtr handle);
-        transport = result == Result.Ok ? new AftlTransport(handle) : null;
-        return result;
+        if (result != Result.Ok) {
+            throw ToException(result);
+        }
+        return new AftlTransport(handle);
     }
 
-    public unsafe void Write(ReadOnlySpan<byte> data, int timeoutMs) {
+    private static TransportException ToException(Result result) {
+        return result switch {
+            Result.ErrorNoDevice => new TransportNoDeviceException(),
+            Result.ErrorHandshakeFailed => new TransportHandshakeFailedException(),
+            Result.ErrorBufferTooSmall => new TransportBufferTooSmallException(),
+            Result.ErrorConnectionFailed => new TransportConnectionFailedException(),
+            Result.ErrorReadFailed => new TransportReadFailedException(),
+            Result.ErrorSendFailed => new TransportSendFailedException(),
+            Result.ErrorAccessDenied => new TransportAccessDeniedException(),
+            Result.ErrorDeviceBusy => new TransportDeviceBusyException(),
+            _ => new TransportException($"Unknown error ({(int)result})"),
+        };
+    }
+
+    public Task WriteAsync(ReadOnlyMemory<byte> data, int timeoutMs) {
+        Write(data.Span, timeoutMs);
+        return Task.CompletedTask;
+    }
+
+    public Task<int> ReadAsync(Memory<byte> buffer, int timeoutMs) {
+        return Task.FromResult(Read(buffer.Span, timeoutMs));
+    }
+
+    private unsafe void Write(ReadOnlySpan<byte> data, int timeoutMs) {
         fixed (byte* p = data) {
-            if ((Result)TransportWrite(_handle, p, (nuint)data.Length, timeoutMs) != Result.Ok) {
-                throw new IOException("USB write failed");
+            var result = (Result)TransportWrite(_handle, p, (nuint)data.Length, timeoutMs);
+            if (result != Result.Ok) {
+                throw ToException(result);
             }
         }
     }
 
-    public unsafe int Read(Span<byte> buffer, int timeoutMs) {
+    private unsafe int Read(Span<byte> buffer, int timeoutMs) {
         fixed (byte* p = buffer) {
-            if ((Result)TransportRead(_handle, p, (nuint)buffer.Length, out nuint read, timeoutMs) != Result.Ok) {
-                throw new IOException("USB read failed");
+            var result = (Result)TransportRead(_handle, p, (nuint)buffer.Length, out nuint read, timeoutMs);
+            if (result != Result.Ok) {
+                throw ToException(result);
             }
             return (int)read;
         }

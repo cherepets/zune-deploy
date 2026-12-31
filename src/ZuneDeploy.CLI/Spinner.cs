@@ -25,13 +25,13 @@ public static class Spinner {
     private static Task? _spinnerTask = null;
     private static CancellationTokenSource _cts = new();
 
-    public static void SpinFor(string label, Action work, string? finalLabel = null) {
-        SpinFor<object?>(label, () => { work(); return null; }, finalLabel == null ? null : _ => finalLabel);
+    public static Task SpinForAsync(string label, Func<Task> work, string? finalLabel = null) {
+        return SpinForAsync<object?>(label, async () => { await work(); return null; }, finalLabel == null ? null : _ => finalLabel);
     }
 
-    public static T SpinFor<T>(string label, Func<T> work, Func<T, string>? finalLabel = null) {
+    public static async Task<T> SpinForAsync<T>(string label, Func<Task<T>> work, Func<T, string>? finalLabel = null) {
         Start(label);
-        T result = work();
+        T result = await work();
         Trace.Assert(label.Contains("ing"));
         if (finalLabel == null) {
             Stop(label.Replace("ing", "ed"));

@@ -2,15 +2,15 @@ using ZuneDeploy.XNA.Channels;
 using ZuneDeploy.XNA.Data;
 
 internal static class FileDeployUtil {
-    public static void DeployFile(IFileDeployChannel channel, ContainerFile file) {
-        DeployFileInternal(channel, file, false);
+    public static async Task DeployFileAsync(IFileDeployChannel channel, ContainerFile file) {
+        await DeployFileInternalAsync(channel, file, false);
     }
 
-    public static void DeployThumbnail(GameDeployChannel channel, ContainerFile file) {
-        DeployFileInternal(channel, file, true);
+    public static async Task DeployThumbnailAsync(GameDeployChannel channel, ContainerFile file) {
+        await DeployFileInternalAsync(channel, file, true);
     }
 
-    private static void DeployFileInternal(IFileDeployChannel channel, ContainerFile file, bool isThumbnail) {
+    private static async Task DeployFileInternalAsync(IFileDeployChannel channel, ContainerFile file, bool isThumbnail) {
         Spinner.Start($"Deploying {file.PathInContainer}");
         long maxBytes = 0;
         long totalBytes = 0;
@@ -27,7 +27,7 @@ internal static class FileDeployUtil {
             currentFilePath = file.PathInContainer;
             maxBytes = fs.Length;
             totalBytes = 0;
-            UploadFileToDevice(channel, file, fs, isThumbnail);
+            await UploadFileToDeviceAsync(channel, file, fs, isThumbnail);
         } catch (Exception e) {
             Spinner.Stop($"File Deploy Failed: {e.Message}", true);
             throw;
@@ -38,15 +38,15 @@ internal static class FileDeployUtil {
         Spinner.Stop($"Deployed {file.PathInContainer}");
     }
 
-    private static void UploadFileToDevice(IFileDeployChannel channel, ContainerFile file, Stream fs, bool isThumbnail) {
+    private static async Task UploadFileToDeviceAsync(IFileDeployChannel channel, ContainerFile file, Stream fs, bool isThumbnail) {
         if (isThumbnail) {
             if (channel is GameDeployChannel gameDeployChannel) {
-                gameDeployChannel.PutThumbnailInContainer(fs);
+                await gameDeployChannel.PutThumbnailInContainerAsync(fs);
             } else {
                 throw new Exception("Cannot set thumbnail for runtime container");
             }
         } else {
-            channel.PutFileInContainer(file.PathInContainer, fs);
+            await channel.PutFileInContainerAsync(file.PathInContainer, fs);
         }
     }
 }

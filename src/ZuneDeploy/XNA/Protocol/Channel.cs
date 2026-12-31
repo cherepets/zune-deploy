@@ -3,34 +3,41 @@ using ZuneDeploy.Transport;
 namespace ZuneDeploy.XNA.Protocol;
 
 
-public class Channel : IDisposable {
+public abstract class Channel : IDisposable {
 
-    private static readonly RemoteProcedure _createChannel = new RemoteProcedure(
+    private static readonly RemoteProcedure _createChannel = new(
         "CreateChannel",
         [new Parameter("ChannelId", ParameterType.Guid)]
     );
 
     private readonly Schema _schema;
     private readonly ServiceStream _stream;
+
     private bool _disposed = false;
 
     public event EventHandler<ushort>? OnBytesWritten;
 
-    public Channel(Client client, Guid channelId) {
-        int serviceIdTag = -1;
-
-        using (ServiceStream stream = client.ConnectToService(Service.ChannelBroker)) {
-            Request.WriteToStream(stream, _createChannel, channelId);
-            serviceIdTag = Response.ReadFromStream<int>(stream);
-        }
-
-        string serviceId = Service.XnaChannel(serviceIdTag);
-        _stream = client.ConnectToService(serviceId);
-        _schema = Schema.ReadFromStream(_stream);
+    internal Channel(Schema schema, ServiceStream stream) {
+        _schema = schema;
+        _stream = stream;
 
         _stream.OnBytesWritten += (_, bytes) => {
             OnBytesWritten?.Invoke(null, bytes);
         };
+    }
+
+    internal static async Task<(Schema, ServiceStream)> ConnectAsync(Client client, Guid channelId) {
+        int serviceIdTag = -1;
+
+        using (ServiceStream brokerStream = await client.ConnectToServiceAsync(Service.ChannelBroker)) {
+            Request.WriteToStream(brokerStream, _createChannel, channelId);
+            serviceIdTag = await Response.ReadFromStreamAsync<int>(brokerStream);
+        }
+
+        string serviceId = Service.XnaChannel(serviceIdTag);
+        var stream = await client.ConnectToServiceAsync(serviceId);
+        var schema = await Schema.ReadFromStreamAsync(stream);
+        return (schema, stream);
     }
 
     public override string ToString() {
@@ -51,11 +58,11 @@ public class Channel : IDisposable {
         Dispose();
     }
 
-    protected T Invoke<T>(string name, params object[] arguments) {
-        return (T)Invoke(name, arguments);
+    protected async Task<T> InvokeAsync<T>(string name, params object[] arguments) {
+        return (T)await InvokeAsync(name, arguments);
     }
 
-    protected object Invoke(string name, params object[] arguments) {
+    protected async Task<object> InvokeAsync(string name, params object[] arguments) {
         ArgumentNullException.ThrowIfNull(arguments);
         RemoteProcedure definition = _schema.GetDefinition(name);
 
@@ -64,7 +71,7 @@ public class Channel : IDisposable {
         }
 
         Request.WriteToStream(_stream, definition, arguments);
-        var response = Response.ReadFromStream(_stream);
+        var response = await Response.ReadFromStreamAsync(_stream);
         while (response.IsDataStreamRequest) {
             int id = Convert.ToUInt16(response.Value) - 1;
 
@@ -74,7 +81,7 @@ public class Channel : IDisposable {
             }
 
             Request.WriteDataStreamToStream(_stream, (Stream)stream);
-            response = Response.ReadFromStream(_stream);
+            response = await Response.ReadFromStreamAsync(_stream);
         }
 
         return response.Value;

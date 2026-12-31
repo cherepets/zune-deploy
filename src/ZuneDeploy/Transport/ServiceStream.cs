@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Threading.Channels;
 
 namespace ZuneDeploy.Transport;
 
@@ -13,10 +14,10 @@ public class ServiceStream : Stream {
     public byte StreamId { init; get; }
     public event EventHandler<ushort>? OnBytesWritten;
 
-    private readonly BlockingCollection<Message> _incomingPackets = [];
-    private readonly BlockingCollection<Message> _outgoingPackets = [];
+    private readonly Channel<Message> _incomingPackets = Channel.CreateUnbounded<Message>();
+    private readonly ConcurrentQueue<Message> _outgoingPackets = [];
 
-    private readonly Queue<MemoryStream> _readQueue = [];
+    private MemoryStream? _current;
     private readonly MemoryStream _writeBuffer = new();
 
     internal delegate void CloseStream(byte streamId);
@@ -33,28 +34,20 @@ public class ServiceStream : Stream {
         _closeStream = closeStream;
     }
 
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) {
+        while (_current == null || _current.Position >= _current.Length) {
+            _current = (await _incomingPackets.Reader.ReadAsync(cancellationToken)).Data;
+        }
+
+        return _current.Read(buffer.Span);
+    }
+
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) {
+        return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    }
+
     public override int Read(byte[] buffer, int offset, int count) {
-        // Drain incoming packets (TODO: this feels kinda unnecessary as we only read one packet at a time anyways)
-        while (_incomingPackets.TryTake(out Message? packet)) {
-            if (packet != null) {
-                _readQueue.Enqueue(packet.Data);
-            }
-        }
-
-        // If we still don't have any data, block to avoid the BinaryReader calling the Read function repeatedly
-        if (_readQueue.Count == 0) {
-            _readQueue.Enqueue(_incomingPackets.Take().Data);
-        }
-
-        var current = _readQueue.Peek();
-        int bytesRead = current.Read(buffer, offset, count);
-
-        // We remove a block from the queue if we read it til the end
-        if (current.Position >= current.Length) {
-            _readQueue.Dequeue();
-        }
-
-        return bytesRead;
+        return ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
     }
 
     public override void Write(byte[] buffer, int offset, int count) {
@@ -63,7 +56,7 @@ public class ServiceStream : Stream {
 
     public override void Flush() {
         var buffer = _writeBuffer.ToArray();
-        _outgoingPackets.Add(new Message(StreamId, buffer));
+        _outgoingPackets.Enqueue(new Message(StreamId, buffer));
         _writeBuffer.SetLength(0);
         _writeBuffer.Position = 0;
     }
@@ -73,11 +66,11 @@ public class ServiceStream : Stream {
             throw new Exception("StreamIds do not match");
         }
 
-        _incomingPackets.Add(message);
+        _incomingPackets.Writer.TryWrite(message);
     }
 
     internal bool CollectMessage(out Message? item) {
-        return _outgoingPackets.TryTake(out item);
+        return _outgoingPackets.TryDequeue(out item);
     }
 
     internal void InvokeOnBytesWritten(ushort bytes) {

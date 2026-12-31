@@ -4,8 +4,15 @@ using ZuneDeploy.XNA.Protocol;
 
 namespace ZuneDeploy.XNA.Channels;
 
-public class LaunchChannel(Client client) : Channel(client, _channelGuid) {
-    public static readonly Guid _channelGuid = new("A40D216D-FBD3-40d4-B852-DE77478C1475");
+public class LaunchChannel : Channel {
+    private static readonly Guid _channelGuid = new("A40D216D-FBD3-40d4-B852-DE77478C1475");
+
+    private LaunchChannel(Schema schema, ServiceStream stream) : base(schema, stream) { }
+
+    public static async Task<LaunchChannel> OpenAsync(Client client) {
+        var (schema, stream) = await ConnectAsync(client, _channelGuid);
+        return new LaunchChannel(schema, stream);
+    }
 
     /// <summary>
     /// Launch a title by its display name
@@ -14,8 +21,8 @@ public class LaunchChannel(Client client) : Channel(client, _channelGuid) {
     /// <param name="cmdLn">Command Line Options</param>
     /// <param name="hostOptions">Host Options</param>
     /// <returns>???</returns>
-    public string Launch(string titleName, string cmdLn, string hostOptions) {
-        return Invoke<string>("Launch", titleName, cmdLn, hostOptions);
+    public Task<string> LaunchAsync(string titleName, string cmdLn, string hostOptions) {
+        return InvokeAsync<string>("Launch", titleName, cmdLn, hostOptions);
     }
 
     /// <summary>
@@ -25,8 +32,8 @@ public class LaunchChannel(Client client) : Channel(client, _channelGuid) {
     /// <param name="cmdLn">Command Line Options</param>
     /// <param name="hostOptions">Host Options</param>
     /// <returns></returns>
-    public string Launch(Guid containerId, string cmdLn, string hostOptions) {
-        return Invoke<string>("LaunchTitle", containerId.ToString("N", CultureInfo.InvariantCulture), cmdLn, hostOptions);
+    public Task<string> LaunchAsync(Guid containerId, string cmdLn, string hostOptions) {
+        return InvokeAsync<string>("LaunchTitle", containerId.ToString("N", CultureInfo.InvariantCulture), cmdLn, hostOptions);
     }
 
     /// <summary>
@@ -35,24 +42,24 @@ public class LaunchChannel(Client client) : Channel(client, _channelGuid) {
     /// <param name="containerId">Id of container to launch</param>
     /// <param name="cmdLn">Command Line Options</param>
     /// <param name="returnToDevMode">Wheter to return to dev mode on exit</param>
-    public void LaunchInMode(Guid containerId, string cmdLn, bool returnToDevMode) {
-        Invoke("LaunchTestMode", containerId.ToString("N", CultureInfo.InvariantCulture), cmdLn, returnToDevMode);
+    public Task LaunchInModeAsync(Guid containerId, string cmdLn, bool returnToDevMode) {
+        return InvokeAsync("LaunchTestMode", containerId.ToString("N", CultureInfo.InvariantCulture), cmdLn, returnToDevMode);
     }
 
     /// <summary>
     /// Check if a title is currently running
     /// </summary>
     /// <returns>True if a title is currently running</returns>
-    public bool IsTitleRunning() {
-        return Invoke<bool>("IsTitleRunning");
+    public Task<bool> IsTitleRunningAsync() {
+        return InvokeAsync<bool>("IsTitleRunning");
     }
 
     /// <summary>
     /// Get the title name and executable name of the currently running title
     /// </summary>
     /// <returns>Title name and executable name</returns>
-    public (string? titleName, string? executableName) GetRunningTitleInfo() {
-        var response = Invoke<string>("GetRunningTitleInfo");
+    public async Task<(string? titleName, string? executableName)> GetRunningTitleInfoAsync() {
+        var response = await InvokeAsync<string>("GetRunningTitleInfo");
         var items = response.Split('|', StringSplitOptions.RemoveEmptyEntries);
         if (items.Length == 2) {
             return (items[0], items[1]);
@@ -65,8 +72,8 @@ public class LaunchChannel(Client client) : Channel(client, _channelGuid) {
     /// Get a list of available services
     /// </summary>
     /// <returns>List of available services</returns>
-    public string[] EnumerateAvailableServices() {
-        var response = Invoke<string>("EnumerateAvailableServices");
+    public async Task<string[]> EnumerateAvailableServicesAsync() {
+        var response = await InvokeAsync<string>("EnumerateAvailableServices");
         return response.Split('|', StringSplitOptions.RemoveEmptyEntries);
     }
 }

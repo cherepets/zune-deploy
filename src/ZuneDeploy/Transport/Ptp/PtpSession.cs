@@ -14,7 +14,7 @@ internal sealed class PtpSession(ITransport transport) {
     private int _rxLength;
     private uint _nextTransactionId;
 
-    public (bool Ok, byte[] Data) RunTransaction(PtpOperation operation, uint[]? parameters = null, byte[]? dataOut = null) {
+    public async Task<(bool Ok, byte[] Data)> RunTransactionAsync(PtpOperation operation, uint[]? parameters = null, byte[]? dataOut = null) {
         const ushort OK = 0x2001;
         const ushort XnaStatusOk = 0xA221;
 
@@ -23,22 +23,22 @@ internal sealed class PtpSession(ITransport transport) {
         uint tid = operation == PtpOperation.OpenSession ? 0 : _nextTransactionId;
         _nextTransactionId = tid + 1;
 
-        transport.Write(Container(TypeCommand, operation, tid, parameters ?? [], 0), TimeoutMs);
+        await transport.WriteAsync(Container(TypeCommand, operation, tid, parameters ?? [], 0), TimeoutMs);
 
         if (dataOut != null) {
             // We need the data header and payload
-            transport.Write(Container(TypeData, operation, tid, [], dataOut.Length), TimeoutMs);
-            transport.Write(dataOut, TimeoutMs);
+            await transport.WriteAsync(Container(TypeData, operation, tid, [], dataOut.Length), TimeoutMs);
+            await transport.WriteAsync(dataOut, TimeoutMs);
         }
 
         while (true) {
             // A container can be multiple bulk transfers
-            Fill(12);
+            await FillAsync(12);
             int length = (int)BinaryPrimitives.ReadUInt32LittleEndian(_rx);
             if (length < 12) {
                 throw new IOException("Malformed PTP container");
             }
-            Fill(length);
+            await FillAsync(length);
 
             var type = BinaryPrimitives.ReadUInt16LittleEndian(_rx.AsSpan(4));
             var code = BinaryPrimitives.ReadUInt16LittleEndian(_rx.AsSpan(6));
@@ -73,13 +73,13 @@ internal sealed class PtpSession(ITransport transport) {
         return container;
     }
 
-    private void Fill(int needed) {
+    private async Task FillAsync(int needed) {
         while (_rxLength < needed) {
             // Space for one more transfer
             if (_rx.Length - _rxLength < 64 * 1024) {
                 Array.Resize(ref _rx, _rx.Length * 2);
             }
-            _rxLength += transport.Read(_rx.AsSpan(_rxLength), TimeoutMs);
+            _rxLength += await transport.ReadAsync(_rx.AsMemory(_rxLength), TimeoutMs);
         }
     }
 }

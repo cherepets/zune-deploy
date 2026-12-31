@@ -1,4 +1,3 @@
-using NativeGen;
 using System.Security.Cryptography;
 using ZuneDeploy.Transport.Mtpz;
 using ZuneDeploy.Transport.Ptp;
@@ -22,72 +21,61 @@ internal sealed class ZuneConnection {
 
     public byte DeviceFamily { get; private set; }
 
-    public static Result Open(out ZuneConnection? connection) {
+    public static async Task<ZuneConnection> OpenAsync() {
         const ushort ZuneVendorId = 0x045E;
         const ushort ZuneHDProductId = 0x063E;
         const ushort ZuneSDProductId = 0x0710;
 
-        connection = null;
-        var result = OpenTransport(ZuneVendorId, ZuneHDProductId, out var transport);
-        if (result == Result.ErrorNoDevice) {
-            result = OpenTransport(ZuneVendorId, ZuneSDProductId, out transport);
-        }
-        if (result != Result.Ok) {
-            return result;
-        }
-
-        var zune = new ZuneConnection(transport!);
+        ITransport transport;
         try {
-            result = zune.Connect();
+            transport = await OpenTransportAsync(ZuneVendorId, ZuneHDProductId);
+        } catch (TransportNoDeviceException) {
+            transport = await OpenTransportAsync(ZuneVendorId, ZuneSDProductId);
+        }
+
+        var zune = new ZuneConnection(transport);
+        try {
+            await zune.ConnectAsync();
         } catch {
-            result = Result.ErrorConnectionFailed;
+            await zune.CloseAsync();
+            throw;
         }
-
-        if (result != Result.Ok) {
-            zune.Close();
-            return result;
-        }
-        connection = zune;
-        return Result.Ok;
+        return zune;
     }
 
-    private static Result OpenTransport(ushort vendorId, ushort productId, out ITransport? transport) {
+    private static Task<ITransport> OpenTransportAsync(ushort vendorId, ushort productId) {
         if (OperatingSystem.IsWindows()) {
-            var result = WinUsbTransport.Open(vendorId, productId, out var winUsb);
-            transport = winUsb;
-            return result;
+            return Task.FromResult<ITransport>(WinUsbTransport.Open(vendorId, productId));
         } else {
-            var result = AftlTransport.Open(vendorId, productId, out var aftl);
-            transport = aftl;
-            return result;
+            return Task.FromResult<ITransport>(AftlTransport.Open(vendorId, productId));
         }
     }
 
-    private Result Connect() {
+    private async Task ConnectAsync() {
         const uint DeviceIdentification = 0xD21A;
 
-        _ptp.RunTransaction(PtpOperation.OpenSession, parameters: [1]);
+        await _ptp.RunTransactionAsync(PtpOperation.OpenSession, parameters: [1]);
 
-        var (deviceInfoOk, deviceInfo) = _ptp.RunTransaction(PtpOperation.GetDeviceInfo);
+        var (deviceInfoOk, deviceInfo) = await _ptp.RunTransactionAsync(PtpOperation.GetDeviceInfo);
         if (!deviceInfoOk) {
-            return Result.ErrorConnectionFailed;
+            throw new TransportConnectionFailedException();
         }
         _deviceInfo = DeviceInfo.Parse(deviceInfo);
 
-        var (identificationOk, identification) = _ptp.RunTransaction(PtpOperation.GetDevicePropValue, parameters: [DeviceIdentification]);
+        var (identificationOk, identification) = await _ptp.RunTransactionAsync(PtpOperation.GetDevicePropValue, parameters: [DeviceIdentification]);
         if (!identificationOk) {
-            return Result.ErrorConnectionFailed;
+            throw new TransportConnectionFailedException();
         }
         DeviceFamily = identification[3];
 
         // Fail if session not authenticated
-        if (_ptp.RunTransaction(PtpOperation.XNAOpenSession).Ok) {
-            return Result.Ok;
+        if ((await _ptp.RunTransactionAsync(PtpOperation.XNAOpenSession)).Ok) {
+            return;
         }
-        return Authenticate();
+        await AuthenticateAsync();
     }
 
-    private Result Authenticate() {
+    private async Task AuthenticateAsync() {
         const ushort SessionInitiatorVersionInfo = 0xd406;
         const uint ZuneStorageId = 0x10001;
 
@@ -99,7 +87,7 @@ internal sealed class ZuneConnection {
             PtpOperation.EndTrustedAppSession,
         ];
         if (!mtpzOperations.All(_deviceInfo!.Operations.Contains)) {
-            return Result.ErrorHandshakeFailed;
+            throw new TransportHandshakeFailedException();
         }
         var keys = new ZuneMtpzKeys();
 
@@ -108,62 +96,57 @@ internal sealed class ZuneConnection {
             var value = new byte[1 + (initiator.Length + 1) * 2];
             value[0] = (byte)(initiator.Length + 1);
             System.Text.Encoding.Unicode.GetBytes(initiator, 0, initiator.Length, value, 1);
-            _ptp.RunTransaction(PtpOperation.SetDevicePropValue, parameters: [SessionInitiatorVersionInfo], dataOut: value);
+            await _ptp.RunTransactionAsync(PtpOperation.SetDevicePropValue, parameters: [SessionInitiatorVersionInfo], dataOut: value);
         }
 
-        _ptp.RunTransaction(PtpOperation.EndTrustedAppSession);
+        await _ptp.RunTransactionAsync(PtpOperation.EndTrustedAppSession);
         _trustedApp = true;
 
         var challenge = RandomNumberGenerator.GetBytes(16);
         var certificateMessage = keys.GenerateCertificateMessage(challenge);
-        if (!_ptp.RunTransaction(PtpOperation.SendWMDRMPDAppRequest, dataOut: certificateMessage).Ok) {
-            return Result.ErrorHandshakeFailed;
+        if (!(await _ptp.RunTransactionAsync(PtpOperation.SendWMDRMPDAppRequest, dataOut: certificateMessage)).Ok) {
+            throw new TransportHandshakeFailedException();
         }
 
-        var (getResponseOk, getResponse) = _ptp.RunTransaction(PtpOperation.GetWMDRMPDAppResponse);
+        var (getResponseOk, getResponse) = await _ptp.RunTransactionAsync(PtpOperation.GetWMDRMPDAppResponse);
         if (!getResponseOk) {
-            return Result.ErrorHandshakeFailed;
+            throw new TransportHandshakeFailedException();
         }
 
         var cmacKey = keys.VerifyResponse(getResponse, challenge);
-        var (setResponseOk, _) = _ptp.RunTransaction(PtpOperation.SendWMDRMPDAppRequest, dataOut: MtpzKeys.SignResponse(cmacKey));
+        var (setResponseOk, _) = await _ptp.RunTransactionAsync(PtpOperation.SendWMDRMPDAppRequest, dataOut: MtpzKeys.SignResponse(cmacKey));
         if (!setResponseOk) {
-            return Result.ErrorHandshakeFailed;
+            throw new TransportHandshakeFailedException();
         }
 
-        _ptp.RunTransaction(PtpOperation.GetStorageInfo, parameters: [ZuneStorageId]);
-        return _ptp.RunTransaction(PtpOperation.XNAOpenSession, parameters: MtpzKeys.SignSessionRequest(cmacKey)).Ok
-            ? Result.Ok
-            : Result.ErrorHandshakeFailed;
-    }
-
-    public Result PollData(Span<byte> buffer, out int bytesRead) {
-        bytesRead = 0;
-        try {
-            var response = _ptp.RunTransaction(PtpOperation.XNAReceiveData);
-            if (!response.Ok) {
-                return Result.ErrorReadFailed;
-            }
-            bytesRead = response.Data.Length;
-            if (buffer.Length < response.Data.Length) {
-                return Result.ErrorBufferTooSmall;
-            }
-            response.Data.CopyTo(buffer);
-            return Result.Ok;
-        } catch {
-            return Result.ErrorReadFailed;
+        await _ptp.RunTransactionAsync(PtpOperation.GetStorageInfo, parameters: [ZuneStorageId]);
+        if (!(await _ptp.RunTransactionAsync(PtpOperation.XNAOpenSession, parameters: MtpzKeys.SignSessionRequest(cmacKey))).Ok) {
+            throw new TransportHandshakeFailedException();
         }
     }
 
-    public Result SendData(ReadOnlySpan<byte> data) {
-        try {
-            return _ptp.RunTransaction(PtpOperation.XNASendData, dataOut: data.ToArray()).Ok ? Result.Ok : Result.ErrorSendFailed;
-        } catch {
-            return Result.ErrorSendFailed;
+    public async Task<int> PollDataAsync(byte[] buffer) {
+        var response = await _ptp.RunTransactionAsync(PtpOperation.XNAReceiveData);
+        if (!response.Ok) {
+            throw new TransportReadFailedException();
+        }
+        if (response.Data.Length == 0) {
+            return 0;
+        }
+        if (buffer.Length < response.Data.Length) {
+            throw new TransportBufferTooSmallException();
+        }
+        response.Data.CopyTo(buffer, 0);
+        return response.Data.Length;
+    }
+
+    public async Task SendDataAsync(byte[] data) {
+        if (!(await _ptp.RunTransactionAsync(PtpOperation.XNASendData, dataOut: data)).Ok) {
+            throw new TransportSendFailedException();
         }
     }
 
-    public void Close() {
+    public async Task CloseAsync() {
         PtpOperation[] operations = _trustedApp
             ? [
                 PtpOperation.XNACloseSession,
@@ -174,7 +157,7 @@ internal sealed class ZuneConnection {
             : [PtpOperation.XNACloseSession, PtpOperation.CloseSession];
         foreach (var operation in operations) {
             try {
-                _ptp.RunTransaction(operation);
+                await _ptp.RunTransactionAsync(operation);
             } catch {
                 // Ignore I guess?
             }

@@ -29,21 +29,21 @@ internal class Schema {
         return sb.ToString();
     }
 
-    public static Schema ReadFromStream(Stream stream) {
-        var reader = new BinaryReader(stream, Encoding.Unicode);
-        Message.ValidateHeaderAndType(reader, MessageType.Schema);
+    public static async Task<Schema> ReadFromStreamAsync(Stream stream) {
+        var reader = new AsyncBinaryReader(stream);
+        await Message.ValidateHeaderAndTypeAsync(reader, MessageType.Schema);
 
         List<RemoteProcedure> procedures = [];
 
-        byte procCount = reader.ReadByte();
+        byte procCount = await reader.ReadByteAsync();
         for (int i = 0; i < procCount; i++) {
-            string procName = reader.ReadString();
-            byte paramCount = reader.ReadByte();
+            string procName = await reader.ReadStringAsync();
+            byte paramCount = await reader.ReadByteAsync();
 
             List<Parameter> parameters = new(paramCount);
             for (int j = 0; j < paramCount; j++) {
-                string parameterName = reader.ReadString();
-                var parameterType = (ParameterType)reader.ReadByte();
+                string parameterName = await reader.ReadStringAsync();
+                var parameterType = (ParameterType)await reader.ReadByteAsync();
                 parameters.Add(new Parameter(parameterName, parameterType));
             }
 

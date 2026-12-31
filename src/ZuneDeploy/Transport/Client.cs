@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
-using NativeGen;
 using ZuneDeploy.Util;
 
 namespace ZuneDeploy.Transport;
@@ -10,30 +8,37 @@ namespace ZuneDeploy.Transport;
 /// Batches multiple Packets and Messages into a Packet, parses incoming packets into message and commands.
 /// </summary>
 public class Client {
-    private IntPtr _deviceHandle;
-    private readonly Thread _connectionThread;
+    private ZuneConnection? _connection;
+    private Task _connectionTask = Task.CompletedTask;
     private readonly StreamCollection _streamCollection;
     private readonly PacketReader _packetReader;
     private readonly PacketWriter _packetWriter;
 
-    private readonly BlockingCollection<IWorkItem> _requests = [];
+    private readonly ConcurrentQueue<IWorkItem> _requests = [];
     private readonly Dictionary<byte, IWorkItem> _pendingRequests = [];
 
     public DeviceFamily DeviceFamily { private set; get; }
 
-    public void Close() {
-        _requests.Add(new CloseConnectionRequest());
-        _connectionThread.Join();
+    private Client() {
+        _streamCollection = new StreamCollection();
+        _packetReader = new PacketReader(_streamCollection);
+        _packetWriter = new PacketWriter(_streamCollection);
+
+        _packetReader.OnStreamClosed += OnStreamClosed;
+        _packetReader.OnStreamOpened += OnStreamOpened;
+        _packetReader.OnAckCancel += OnAckCancel;
+        _packetReader.OnRequestRefused += OnRequestRefused;
+        _packetReader.OnAckDisconnect += OnAckDisconnect;
+        _packetReader.OnHostRebooting += OnHostRebooting;
+        _packetReader.OnKeepAlive += OnKeepAlive;
+        _packetReader.OnDataProcessed += OnDataProcessed;
+        _packetReader.OnClientError += OnClientError;
     }
 
-    /// <summary>
-    /// Open a new stream to a known service.
-    /// See <see cref="Service"/> for available services.
-    /// </summary>
-    /// <param name="serviceId">The name of the service to request</param>
-    /// <returns><see cref="ServiceStream"/> to the requested service</returns>
-    public ServiceStream ConnectToService(string serviceId) {
-        return ConnectToServiceAsync(serviceId).GetAwaiter().GetResult();
+    // Send close connection request and wait till it's closed.
+    public async Task CloseAsync() {
+        _requests.Enqueue(new CloseConnectionRequest());
+        await _connectionTask;
     }
 
     /// <summary>
@@ -44,7 +49,7 @@ public class Client {
     /// <returns><see cref="ServiceStream"/> to the requested service</returns>
     public async Task<ServiceStream> ConnectToServiceAsync(string serviceId) {
         var request = new OpenStreamRequest { ServiceId = serviceId };
-        _requests.Add(request);
+        _requests.Enqueue(request);
         // TODO: Implement canceling the request on timeout?
         return await request.Response.Task;
     }
@@ -59,31 +64,16 @@ public class Client {
     /// </remarks>
     /// <param name="streamId">The id of a stream to close</param>
     public void CloseStream(byte streamId) {
-        _requests.Add(new CloseStreamRequest { StreamId = streamId });
+        _requests.Enqueue(new CloseStreamRequest { StreamId = streamId });
     }
 
-    public Client() {
-        _streamCollection = new StreamCollection();
-        _packetReader = new PacketReader(_streamCollection);
-        _packetWriter = new PacketWriter(_streamCollection);
-
-        _packetReader.OnStreamClosed += OnStreamClosed;
-        _packetReader.OnStreamOpened += OnStreamOpened;
-        _packetReader.OnAckCancel += OnAckCancel;
-        _packetReader.OnRequestRefused += OnRequestRefused;
-        _packetReader.OnAckDisconnect += OnAckDisconnect;
-        _packetReader.OnHostRebooting += OnHostRebooting;
-        _packetReader.OnKeepAlive += OnKeepAlive;
-        _packetReader.OnDataProcessed += OnDataProcessed;
-        _packetReader.OnClientError += OnClientError;
-
+    public static async Task<Client> ConnectAsync() {
+        var client = new Client();
         var open = new OpenConnectionRequest();
-        _requests.Add(open);
-
-        _connectionThread = new Thread(PollAndSendData);
-        _connectionThread.Start();
-
-        open.Response.Task.GetAwaiter().GetResult();
+        client._requests.Enqueue(open);
+        client._connectionTask = Task.Run(client.RunAsync);
+        await open.Response.Task;
+        return client;
     }
 
     /// <summary>
@@ -153,62 +143,34 @@ public class Client {
     }
 
 
-    private bool SendRaw(byte[] data) {
-        int sendResult = MTP.SendData(_deviceHandle, data, data.Length);
-
-        if ((Result)sendResult != Result.Ok) {
-            Console.WriteLine("Non OK Result (send): " + sendResult);
-            return false;
-        }
-
-
-        return true;
-    }
-
-    private int ReadRaw(byte[] destination) {
-        var reuslt = (Result)MTP.PollData(_deviceHandle, destination, destination.Length, out int length);
-        if (reuslt != Result.Ok) {
-            Console.WriteLine("Non OK Result (recieve): " + reuslt);
-            return -1;
-        }
-
-        return length;
-    }
-
-    private bool OpenConnectionAndShakeHands(TaskCompletionSource ts) {
-        var result = (Result)MTP.OpenConnection(out IntPtr deviceHandle);
-        if (result != Result.Ok) {
-            ts.SetException(new Exception($"Failed to Open Connection ({result})"));
-            return false;
-        }
-
-        _deviceHandle = deviceHandle;
-        DeviceFamily = DeviceFamily.FromByte(MTP.GetDeviceFamily(_deviceHandle));
+    private async Task OpenConnectionAndShakeHandsAsync() {
+        _connection = await ZuneConnection.OpenAsync();
+        DeviceFamily = DeviceFamily.FromByte(_connection.DeviceFamily);
 
         byte[] firstPacket = new byte[Packet.PACKET_LENGTH];
-        while (ReadRaw(firstPacket) <= 0) {
-            Thread.Sleep(1000);
-        }
-        byte[] expected = { 88, 88, 0, 1 }; // XX..
-
-        for (int i = 0; i < expected.Length; i++) {
-            if (firstPacket[i] != expected[i]) {
-                HexDump.Dump(firstPacket);
-                ts.SetException(new Exception("Handshake Failed"));
-                return false;
+        while (true) {
+            try {
+                if (await _connection.PollDataAsync(firstPacket) > 0) {
+                    break;
+                }
+            } catch {
+                // The Zune is not ready yet
             }
+            await Task.Delay(1000);
         }
 
-        SendRaw(HelloMessage.CreateMessage());
+        if (!firstPacket.AsSpan().StartsWith("XX\0\u0001"u8)) {
+            HexDump.Dump(firstPacket);
+            throw new TransportHandshakeFailedException();
+        }
 
-        ts.SetResult();
-        return true;
+        await _connection.SendDataAsync(HelloMessage.CreateMessage());
     }
 
-    private bool ProcessWorkItems() {
+    private async Task<bool> ProcessWorkItemsAsync() {
         bool shouldContinueRunning = true;
 
-        while (_requests.TryTake(out IWorkItem? item)) {
+        while (_requests.TryDequeue(out IWorkItem? item)) {
             switch (item) {
                 case OpenStreamRequest req:
                     ServiceStream stream = _streamCollection.CreateStream(CloseStream);
@@ -220,7 +182,13 @@ public class Client {
                     _packetWriter.SendCommand(new CloseStreamCommand(req.StreamId));
                     break;
                 case OpenConnectionRequest req:
-                    shouldContinueRunning = OpenConnectionAndShakeHands(req.Response);
+                    try {
+                        await OpenConnectionAndShakeHandsAsync();
+                        req.Response.SetResult();
+                    } catch (Exception e) {
+                        req.Response.SetException(e);
+                        shouldContinueRunning = false;
+                    }
                     break;
                 case CloseConnectionRequest req:
                     _packetWriter.SendCommand(new DisconnectCommand());
@@ -234,43 +202,51 @@ public class Client {
         return shouldContinueRunning;
     }
 
-    private void PollAndSendData() {
+    private async Task RunAsync() {
+        try {
+            await PollAndSendDataAsync();
+        } finally {
+            if (_connection != null) {
+                // Give the Zune some time
+                await Task.Delay(500);
+                await _connection.CloseAsync();
+            }
+        }
+    }
+
+    private async Task PollAndSendDataAsync() {
         byte[] incomingPacket = new byte[Packet.PACKET_LENGTH];
 
         // If the initial connection fails, do not retry
-        if (!ProcessWorkItems()) { return; }
+        if (!await ProcessWorkItemsAsync()) { return; }
 
         bool shouldRun = true;
         while (shouldRun) {
-            shouldRun = ProcessWorkItems();
+            shouldRun = await ProcessWorkItemsAsync();
 
-            if (_packetWriter.GetNextPacket(out byte[]? outgoingPacket)) {
-                if (outgoingPacket == null) {
-                    throw new Exception("Packet was null");
+            try {
+                if (_packetWriter.GetNextPacket(out byte[]? outgoingPacket)) {
+                    if (outgoingPacket == null) {
+                        throw new Exception("Packet was null");
+                    }
+
+                    await _connection!.SendDataAsync(outgoingPacket);
                 }
 
-                if (!SendRaw(outgoingPacket!)) {
-                    break;
+                int read = await _connection!.PollDataAsync(incomingPacket);
+                if (read > 0) {
+                    _packetReader.ParseAndDispatch(incomingPacket);
+                } else {
+                    // The original driver waits 50ms when the Zune has nothing to send.
+                    // It might be better to switch to two separate loops for sending and receiving.
+                    // However, the Zune does not like it if we send data too quick, so we have to throttle it anyways.
+                    // TODO: On MTP Error Code 0xa22a, increase the timeout to give the Zune some time to crunch the data.
+                    await Task.Delay(1);
                 }
-            }
-
-            int read = ReadRaw(incomingPacket);
-            if (read == -1) {
+            } catch when (!shouldRun) {
+                // The Zune reboots after the disconnect, so the last transfer can fail
                 break;
-            } else if (read > 0) {
-                _packetReader.ParseAndDispatch(incomingPacket);
-            } else {
-                // The original driver waits 50ms when the Zune has nothing to send.
-                // It might be better to switch to two separate threads for sending and receiving.
-                // However, the Zune does not like it if we send data too quick, so we have to throttle it anyways.
-                // TODO: On MTP Error Code 0xa22a, increase the timeout to give the Zune some time to crunch the data.
-                Thread.Sleep(1);
             }
         }
-
-        // Give the Zune some time
-        Thread.Sleep(500);
-
-        MTP.CloseConnection(_deviceHandle);
     }
 }

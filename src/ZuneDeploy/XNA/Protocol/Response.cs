@@ -1,4 +1,3 @@
-using System.Text;
 using ZuneDeploy.Transport;
 
 namespace ZuneDeploy.XNA.Protocol;
@@ -14,56 +13,56 @@ internal class Response {
         Type = type;
     }
 
-    public static T ReadFromStream<T>(ServiceStream stream) {
-        var response = ReadFromStream(stream);
+    public static async Task<T> ReadFromStreamAsync<T>(ServiceStream stream) {
+        var response = await ReadFromStreamAsync(stream);
         return (T)response.Value;
     }
 
-    public static Response ReadFromStream(ServiceStream stream) {
-        var reader = new BinaryReader(stream, Encoding.Unicode);
-        Message.ValidateHeaderAndType(reader, MessageType.Response);
+    public static async Task<Response> ReadFromStreamAsync(ServiceStream stream) {
+        var reader = new AsyncBinaryReader(stream);
+        await Message.ValidateHeaderAndTypeAsync(reader, MessageType.Response);
 
-        bool isError = reader.ReadBoolean();
-        bool isStreamReq = reader.ReadBoolean();
+        bool isError = await reader.ReadBooleanAsync();
+        bool isStreamReq = await reader.ReadBooleanAsync();
 
         if (isError) {
-            int id = reader.ReadInt32();
-            string message = reader.ReadString();
+            int id = await reader.ReadInt32Async();
+            string message = await reader.ReadStringAsync();
             throw new Exception($"XNA Error: {id} {message}");
         }
 
         object value;
-        ParameterType type = (ParameterType)reader.ReadByte();
+        ParameterType type = (ParameterType)await reader.ReadByteAsync();
         switch (type) {
             case ParameterType.Byte:
-                value = reader.ReadByte();
+                value = await reader.ReadByteAsync();
                 break;
             case ParameterType.Boolean:
-                value = reader.ReadBoolean();
+                value = await reader.ReadBooleanAsync();
                 break;
             case ParameterType.Int16:
-                value = reader.ReadInt16();
+                value = await reader.ReadInt16Async();
                 break;
             case ParameterType.Int32:
-                value = reader.ReadInt32();
+                value = await reader.ReadInt32Async();
                 break;
             case ParameterType.Int64:
-                value = reader.ReadInt64();
+                value = await reader.ReadInt64Async();
                 break;
             case ParameterType.Single:
-                value = reader.ReadSingle();
+                value = await reader.ReadSingleAsync();
                 break;
             case ParameterType.Double:
-                value = reader.ReadDouble();
+                value = await reader.ReadDoubleAsync();
                 break;
             case ParameterType.DateTime:
-                value = new DateTime(reader.ReadInt64());
+                value = new DateTime(await reader.ReadInt64Async());
                 break;
             case ParameterType.String:
-                value = reader.ReadString();
+                value = await reader.ReadStringAsync();
                 break;
             case ParameterType.Guid:
-                value = new Guid(reader.ReadBytes(16));
+                value = new Guid(await reader.ReadBytesAsync(16));
                 break;
             case ParameterType.Stream:
                 throw new InvalidDataException("Stream cannot be parsed as a response");

@@ -29,13 +29,13 @@ class Program {
             Command deployCommand = new("deploy", "Deploy an application to the Zune") {
                 launchOpt, infoOpt, skipRuntimeCheckOpt, pathArg, runtimeTokenOverrideOpt
             };
-            deployCommand.SetAction((parsed) => {
+            deployCommand.SetAction(async parsed => {
                 bool launch = parsed.GetValue(launchOpt);
                 bool info = parsed.GetValue(infoOpt);
                 bool deployRuntime = !parsed.GetValue(skipRuntimeCheckOpt);
                 FileSystemInfo path = parsed.GetValue(pathArg)!;
                 string? runtimeTokenOverride = parsed.GetValue(runtimeTokenOverrideOpt);
-                DeployApplicationCommand.Run(path, launch, info, deployRuntime, runtimeTokenOverride);
+                await DeployApplicationCommand.RunAsync(path, launch, info, deployRuntime, runtimeTokenOverride);
             });
             rootCommand.Subcommands.Add(deployCommand);
         }
@@ -51,10 +51,10 @@ class Program {
             Command runtimeDeployCommand = new("runtime", "Deploy a runtime container to the Zune") {
                 folderArg, infoOpt
             };
-            runtimeDeployCommand.SetAction(parsed => {
+            runtimeDeployCommand.SetAction(async parsed => {
                 DirectoryInfo folder = parsed.GetValue(folderArg)!;
                 bool info = parsed.GetValue(infoOpt);
-                DeployRuntimeCommand.Run(folder, info);
+                await DeployRuntimeCommand.RunAsync(folder, info);
             });
             rootCommand.Subcommands.Add(runtimeDeployCommand);
         }
@@ -69,7 +69,7 @@ class Program {
         }
 
         Console.CursorVisible = false;
-        rootCommand.Parse(args).Invoke();
+        await rootCommand.Parse(args).InvokeAsync();
         Console.CursorVisible = true;
 
         return 0;

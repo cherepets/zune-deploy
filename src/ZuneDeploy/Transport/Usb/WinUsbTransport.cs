@@ -1,8 +1,6 @@
-using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
-using NativeGen;
 
 namespace ZuneDeploy.Transport.Usb;
 
@@ -28,10 +26,9 @@ internal sealed partial class WinUsbTransport : ITransport {
         _maxPacketOut = maxPacketOut;
     }
 
-    public static Result Open(ushort vendorId, ushort productId, out WinUsbTransport? transport) {
-        transport = null;
+    public static WinUsbTransport Open(ushort vendorId, ushort productId) {
         var id = $"vid_{vendorId:x4}&pid_{productId:x4}";
-        var result = Result.ErrorNoDevice;
+        TransportException? error = null;
 
         foreach (var path in DevicePaths()) {
             if (!path.Contains(id, StringComparison.OrdinalIgnoreCase)) {
@@ -41,23 +38,25 @@ internal sealed partial class WinUsbTransport : ITransport {
             var file = CreateFileW(path, GenericRead | GenericWrite, FileShareRead | FileShareWrite, 0, OpenExisting, FileFlagOverlapped, 0);
             if (file.IsInvalid) {
                 // For example if another program has the Zune
-                var error = Marshal.GetLastPInvokeError();
-                result = error is ErrorAccessDenied or ErrorSharingViolation ? Result.ErrorDeviceBusy : Result.ErrorConnectionFailed;
+                var errorCode = Marshal.GetLastPInvokeError();
+                error = errorCode is ErrorAccessDenied or ErrorSharingViolation
+                    ? new TransportDeviceBusyException()
+                    : new TransportConnectionFailedException();
                 continue;
             }
             if (!WinUsb_Initialize(file, out var handle)) {
                 file.Dispose();
-                result = Result.ErrorConnectionFailed;
+                error = new TransportConnectionFailedException();
                 continue;
             }
 
-            transport = Create(file, handle);
+            var transport = Create(file, handle);
             if (transport != null) {
-                return Result.Ok;
+                return transport;
             }
-            result = Result.ErrorConnectionFailed;
+            error = new TransportConnectionFailedException();
         }
-        return result;
+        throw error ?? new TransportNoDeviceException();
     }
 
     private static WinUsbTransport? Create(SafeFileHandle file, IntPtr handle) {
@@ -87,11 +86,20 @@ internal sealed partial class WinUsbTransport : ITransport {
         return new WinUsbTransport(file, handle, bulkIn, bulkOut, maxPacketOut);
     }
 
-    public unsafe void Write(ReadOnlySpan<byte> data, int timeoutMs) {
+    public Task WriteAsync(ReadOnlyMemory<byte> data, int timeoutMs) {
+        Write(data.Span, timeoutMs);
+        return Task.CompletedTask;
+    }
+
+    public Task<int> ReadAsync(Memory<byte> buffer, int timeoutMs) {
+        return Task.FromResult(Read(buffer.Span, timeoutMs));
+    }
+
+    private unsafe void Write(ReadOnlySpan<byte> data, int timeoutMs) {
         SetTimeout(_bulkOut, ref _timeoutOut, timeoutMs);
         fixed (byte* p = data) {
             if (!WinUsb_WritePipe(_handle, _bulkOut, p, (uint)data.Length, out var written, 0) || written != data.Length) {
-                throw new IOException($"USB write failed: {new Win32Exception(Marshal.GetLastPInvokeError()).Message}");
+                throw new TransportSendFailedException();
             }
             if (data.Length > 0 && data.Length % _maxPacketOut == 0) {
                 WinUsb_WritePipe(_handle, _bulkOut, p, 0, out _, 0);
@@ -99,11 +107,11 @@ internal sealed partial class WinUsbTransport : ITransport {
         }
     }
 
-    public unsafe int Read(Span<byte> buffer, int timeoutMs) {
+    private unsafe int Read(Span<byte> buffer, int timeoutMs) {
         SetTimeout(_bulkIn, ref _timeoutIn, timeoutMs);
         fixed (byte* p = buffer) {
             if (!WinUsb_ReadPipe(_handle, _bulkIn, p, (uint)buffer.Length, out var read, 0)) {
-                throw new IOException($"USB read failed: {new Win32Exception(Marshal.GetLastPInvokeError()).Message}");
+                throw new TransportReadFailedException();
             }
             return (int)read;
         }

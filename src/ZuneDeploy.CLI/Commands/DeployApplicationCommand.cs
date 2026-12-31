@@ -5,16 +5,16 @@ using ZuneDeploy.XNA.Data;
 namespace ZuneDeploy.CLI.Commands;
 
 internal static class DeployApplicationCommand {
-    public static void Run(FileSystemInfo path, bool launch, bool printContainerInfo, bool deployRuntime, string? runtimeTokenOverride) {
+    public static async Task RunAsync(FileSystemInfo path, bool launch, bool printContainerInfo, bool deployRuntime, string? runtimeTokenOverride) {
         Zune? zune = null;
 
         try {
-            var container = Spinner.SpinFor($"Importing '{path.Name}'",
-                () => path switch {
+            var container = await Spinner.SpinForAsync($"Importing '{path.Name}'",
+                () => Task.Run(() => path switch {
                     DirectoryInfo folder => ApplicationContainer.FromFolder(folder),
                     FileInfo file => ApplicationContainer.FromFile(file),
                     _ => throw new ContainerImportException($"'{path.Name}' is neither a file nor a folder")
-                }
+                })
             );
 
             if (runtimeTokenOverride != null) {
@@ -25,8 +25,8 @@ internal static class DeployApplicationCommand {
                 Console.Write(container.ToString());
             }
 
-            zune = Spinner.SpinFor("Connecting to Zune",
-                () => new Zune(),
+            zune = await Spinner.SpinForAsync("Connecting to Zune",
+                Zune.ConnectAsync,
                 z => $"Connected to {z.DeviceFamily.AsWellKnownName()}"
             );
 
@@ -37,24 +37,26 @@ internal static class DeployApplicationCommand {
 
 
             if (deployRuntime) {
-                DeployRuntime(zune, container.RuntimeToken, printContainerInfo);
+                await DeployRuntimeAsync(zune, container.RuntimeToken, printContainerInfo);
             }
 
-            DeployApplication(zune, container);
+            await DeployApplicationAsync(zune, container);
 
             if (launch) {
-                LaunchApplication(zune, container);
+                await LaunchApplicationAsync(zune, container);
             }
         } catch (ContainerImportException e) {
             Spinner.Stop($"Failed to import application container: {e.Message}");
         } catch (Exception e) {
             Spinner.Stop($"Deploy Failed: {e.Message}", true);
         } finally {
-            zune?.Dispose();
+            if (zune != null) {
+                await zune.DisposeAsync();
+            }
         }
     }
 
-    private static void DeployRuntime(Zune zune, string runtimeToken, bool printContainerInfo) {
+    private static async Task DeployRuntimeAsync(Zune zune, string runtimeToken, bool printContainerInfo) {
         RuntimeCollection collection = new();
 
         var container = collection.GetLatestContainerForToken(runtimeToken, zune.DeviceFamily)
@@ -66,40 +68,40 @@ Please deploy the runtime manually or provide the runtime at one of the followin
             Console.Write(container.ToString());
         }
 
-        DeployRuntimeCommand.DeployRuntime(zune, container);
+        await DeployRuntimeCommand.DeployRuntimeAsync(zune, container);
     }
 
-    private static void DeployApplication(Zune zune, ApplicationContainer container) {
+    private static async Task DeployApplicationAsync(Zune zune, ApplicationContainer container) {
         Spinner.Start("Opening Deploy Channel");
-        using GameDeployChannel deployChan = zune.OpenXNAGameDeployChannel();
+        using GameDeployChannel deployChan = await zune.OpenXNAGameDeployChannelAsync();
 
-        Spinner.SpinFor("Opening App Container", () => {
-            deployChan.OpenContainer(container);
+        await Spinner.SpinForAsync("Opening App Container", async () => {
+            await deployChan.OpenContainerAsync(container);
         });
 
         foreach (var file in container.Files) {
-            FileDeployUtil.DeployFile(deployChan, file);
+            await FileDeployUtil.DeployFileAsync(deployChan, file);
         }
 
         if (container.Thumbnail != null) {
-            FileDeployUtil.DeployThumbnail(deployChan, container.Thumbnail);
+            await FileDeployUtil.DeployThumbnailAsync(deployChan, container.Thumbnail);
         }
 
-        Spinner.SpinFor("Uploading Container Metadata", () => {
-            deployChan.PutGamePropertiesEx(container);
+        await Spinner.SpinForAsync("Uploading Container Metadata", async () => {
+            await deployChan.PutGamePropertiesExAsync(container);
         });
-        Spinner.SpinFor("Closing Game Container", deployChan.CloseGameContainer);
+        await Spinner.SpinForAsync("Closing Game Container", deployChan.CloseGameContainerAsync);
     }
 
-    private static void LaunchApplication(Zune zune, ApplicationContainer container) {
-        using LaunchChannel launchChan = zune.OpenXnaLaunchChannel();
-        Spinner.SpinFor("Launching Application", () => {
-            launchChan.LaunchInMode(container.ContainerId, "", true);
+    private static async Task LaunchApplicationAsync(Zune zune, ApplicationContainer container) {
+        using LaunchChannel launchChan = await zune.OpenXnaLaunchChannelAsync();
+        await Spinner.SpinForAsync("Launching Application", async () => {
+            await launchChan.LaunchInModeAsync(container.ContainerId, "", true);
         });
-        Spinner.SpinFor("Running", () => {
+        await Spinner.SpinForAsync("Running", async () => {
             do {
-                Thread.Sleep(1000);
-            } while (launchChan.IsTitleRunning());
+                await Task.Delay(1000);
+            } while (await launchChan.IsTitleRunningAsync());
         }, "Done");
     }
 }
