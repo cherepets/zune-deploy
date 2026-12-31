@@ -15,6 +15,7 @@ const element = id => document.getElementById(id);
 const button = element('install');
 const progressBar = element('progress');
 const output = element('log');
+let wasm;
 
 function log(message) {
     output.textContent += message + '\n';
@@ -37,8 +38,9 @@ async function start() {
     setModuleImports('webusb', webusb);
     setModuleImports('page', { log, progress });
     const exports = await getAssemblyExports(getConfig().mainAssemblyName);
+    wasm = exports.ZuneDeploy.Web.Wasm;
 
-    button.addEventListener('click', () => install(exports.ZuneDeploy.Web.Wasm.Install));
+    button.addEventListener('click', () => install());
     output.addEventListener('click', () => {
         if (getSelection().isCollapsed) {
             button.click();
@@ -47,11 +49,13 @@ async function start() {
     button.disabled = false;
 }
 
-async function install(installApp) {
+async function install(file) {
     button.disabled = true;
     try {
-        const [handle] = await showOpenFilePicker(pickerOptions);
-        const file = await handle.getFile();
+        if (!file) {
+            const [handle] = await showOpenFilePicker(pickerOptions);
+            file = await handle.getFile();
+        }
         output.textContent = '';
         progressBar.value = 0;
         button.hidden = true;
@@ -59,7 +63,7 @@ async function install(installApp) {
         if (!devices.some(d => filters.some(f => f.vendorId === d.vendorId && f.productId === d.productId))) {
             await navigator.usb.requestDevice({ filters });
         }
-        await installApp(file.name, new Uint8Array(await file.arrayBuffer()));
+        await wasm.Install(file.name, new Uint8Array(await file.arrayBuffer()));
     } catch (e) {
         if (e.name !== 'AbortError') {
             console.error(e);
@@ -86,6 +90,24 @@ function removeTimerDelay() {
         channel.port2.postMessage(null);
     };
 }
+
+addEventListener('dragover', e => {
+    e.preventDefault();
+    button.classList.toggle('dragover', e.dataTransfer.types.includes('Files'));
+});
+addEventListener('dragleave', e => {
+    if (!e.relatedTarget) {
+        button.classList.remove('dragover');
+    }
+});
+addEventListener('drop', e => {
+    e.preventDefault();
+    button.classList.remove('dragover');
+    const [file] = e.dataTransfer.files;
+    if (file && !button.disabled) {
+        install(file);
+    }
+});
 
 start().catch(e => {
     console.error(e);

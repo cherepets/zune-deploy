@@ -9,7 +9,9 @@
     <link href="https://fonts.googleapis.com/css2?family=Didact+Gothic&family=Google+Sans+Code:ital,wght,MONO@0,300..800,1;1,300..800,1&display=swap" rel="stylesheet">
     <style>
         :root {
-            color-scheme: light dark;
+            color-scheme: dark;
+            background: #000;
+            color: #fff;
             font-family: "Didact Gothic", sans-serif;
         }
 
@@ -29,9 +31,6 @@
             grid-template-rows: minmax(8rem, 3fr) auto minmax(1rem, 1fr);
             justify-items: center;
             overflow: hidden auto;
-            color-scheme: dark;
-            background: #000;
-            color: #fff;
         }
 
         #app h1 {
@@ -83,7 +82,7 @@
             transition: filter 0.2s;
         }
 
-        #install:enabled:is(:hover, :focus-visible, :has(~ #log:hover))::before {
+        #install:enabled:is(.dragover, :hover, :focus-visible, :has(~ #log:hover))::before {
             filter: blur(calc(64 * var(--zuxel)));
         }
 
