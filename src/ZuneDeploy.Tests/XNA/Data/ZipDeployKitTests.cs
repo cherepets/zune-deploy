@@ -3,16 +3,16 @@ using ZuneDeploy.XNA.Data;
 namespace ZuneDeploy.Tests.XNA.Data;
 
 public class ZipDeployKitTests {
-    private static readonly string SamplePath = Path.Combine(AppContext.BaseDirectory, "XNA", "Data", "Samples", "ResetButton.zip");
+    private static readonly string SamplePath = Path.Combine(AppContext.BaseDirectory, "XNA", "Data", "Samples", "ZuneGame1 [Deploy Kit].zip");
 
     [Fact]
     public void ReadsMetadata() {
         var app = ApplicationContainer.FromFile(new FileInfo(SamplePath));
 
-        Assert.Equal(new Guid("f1fba3c3-aef1-4386-8047-09ce03168f81"), app.ContainerId);
-        Assert.Equal("Reset", app.DisplayName);
-        Assert.Equal("Reset Button. Created by Yamagushi.", app.Description);
-        Assert.Equal("exploiter.exe", app.EntryPoint);
+        Assert.Equal(new Guid("be6fee19-5907-4d85-bf6d-dcae42ce6a19"), app.ContainerId);
+        Assert.Equal("ZuneGame1", app.DisplayName);
+        Assert.Equal("Sample application", app.Description);
+        Assert.Equal("ZuneGame1.exe", app.EntryPoint);
         Assert.Equal(DeviceCompatibility.ZUNE_HD_ONLY, app.Compatibility);
         Assert.Equal(RuntimeContainer.DefaultRuntimeToken, app.RuntimeToken);
     }
@@ -21,10 +21,10 @@ public class ZipDeployKitTests {
     public void ReadsFilesFromSourceFolder() {
         var app = ApplicationContainer.FromFile(new FileInfo(SamplePath));
 
-        Assert.Equal(["Content\\Reset.exe", "exploiter.exe", "exploiter.pdb"], app.Files.Select(f => f.PathInContainer).Order());
+        Assert.Equal(["ZuneGame1.exe"], app.Files.Select(f => f.PathInContainer));
 
-        var exe = ReadAll(app.Files.Single(f => f.PathInContainer == "exploiter.exe"));
-        Assert.Equal(6656, exe.Length);
+        var exe = ReadAll(app.Files.Single(f => f.PathInContainer == "ZuneGame1.exe"));
+        Assert.Equal(4096, exe.Length);
         Assert.Equal("MZ"u8.ToArray(), exe[..2]);
     }
 
@@ -33,7 +33,7 @@ public class ZipDeployKitTests {
         var app = ApplicationContainer.FromFile(new FileInfo(SamplePath));
 
         var thumbnail = ReadAll(app.Thumbnail!);
-        Assert.Equal(2035, thumbnail.Length);
+        Assert.Equal(2899, thumbnail.Length);
         Assert.Equal(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' }, thumbnail[..4]);
     }
 

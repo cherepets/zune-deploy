@@ -1,0 +1,24 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 10.00
+# Visual Studio 2008
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ZuneGame1", "ZuneGame1\ZuneGame1.csproj", "{0E246FD9-F4BB-4825-9152-03EDB7E8FBC0}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Zune = Debug|Zune
+		Release|Zune = Release|Zune
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{0E246FD9-F4BB-4825-9152-03EDB7E8FBC0}.Debug|Zune.ActiveCfg = Debug|Zune
+		{0E246FD9-F4BB-4825-9152-03EDB7E8FBC0}.Debug|Zune.Build.0 = Debug|Zune
+		{0E246FD9-F4BB-4825-9152-03EDB7E8FBC0}.Debug|Zune.Deploy.0 = Debug|Zune
+		{0E246FD9-F4BB-4825-9152-03EDB7E8FBC0}.Release|Zune.ActiveCfg = Release|Zune
+		{0E246FD9-F4BB-4825-9152-03EDB7E8FBC0}.Release|Zune.Build.0 = Release|Zune
+		{0E246FD9-F4BB-4825-9152-03EDB7E8FBC0}.Release|Zune.Deploy.0 = Release|Zune
+		{CC1DE91C-55B5-4AFD-B819-E13D39A8340F}.Debug|Zune.ActiveCfg = Debug|Zune
+		{CC1DE91C-55B5-4AFD-B819-E13D39A8340F}.Release|Zune.ActiveCfg = Release|Zune
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal

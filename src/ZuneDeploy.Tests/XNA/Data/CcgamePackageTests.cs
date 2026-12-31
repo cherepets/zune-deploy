@@ -3,16 +3,16 @@ using ZuneDeploy.XNA.Data;
 namespace ZuneDeploy.Tests.XNA.Data;
 
 public class CcgamePackageTests {
-    private static readonly string SamplePath = Path.Combine(AppContext.BaseDirectory, "XNA", "Data", "Samples", "ZuneBall.ccgame");
+    private static readonly string SamplePath = Path.Combine(AppContext.BaseDirectory, "XNA", "Data", "Samples", "ZuneGame1.ccgame");
 
     [Fact]
     public void ReadsMetadata() {
         var package = CcgamePackage.Read(File.ReadAllBytes(SamplePath));
 
-        Assert.Equal(new Guid("06689f35-5180-4d4e-933f-b4cb7919d8a7"), package.Id);
-        Assert.Equal("testZuneGame", package.Title);
+        Assert.Equal(new Guid("be6fee19-5907-4d85-bf6d-dcae42ce6a19"), package.Id);
+        Assert.Equal("ZuneGame1", package.Title);
         Assert.Equal("", package.Description);
-        Assert.Equal("testZuneGame.exe", package.StartupAssembly);
+        Assert.Equal("ZuneGame1.exe", package.StartupAssembly);
         Assert.Equal("Zune.v4.0.Beta", package.RuntimeToken);
         Assert.Equal(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' }, package.Thumbnail![..4]);
     }
@@ -21,15 +21,11 @@ public class CcgamePackageTests {
     public void ReadsFilesWithTheirPathsInTheGame() {
         var package = CcgamePackage.Read(File.ReadAllBytes(SamplePath));
 
-        Assert.Equal(["testZuneGame.exe", "Content\\firstTexture.xnb"], package.Files.Select(f => f.PathInContainer));
+        Assert.Equal(["ZuneGame1.exe"], package.Files.Select(f => f.PathInContainer));
 
         var exe = ReadAll(package.Files[0]);
-        Assert.Equal(8192, exe.Length);
+        Assert.Equal(4096, exe.Length);
         Assert.Equal("MZ"u8.ToArray(), exe[..2]);
-
-        var texture = ReadAll(package.Files[1]);
-        Assert.Equal(18041, texture.Length);
-        Assert.Equal("XN"u8.ToArray(), texture[..2]);
     }
 
     [Fact]
@@ -44,10 +40,10 @@ public class CcgamePackageTests {
     public void ImportsAsApplicationContainer() {
         var app = ApplicationContainer.FromFile(new FileInfo(SamplePath));
 
-        Assert.Equal("testZuneGame", app.DisplayName);
-        Assert.Equal("testZuneGame.exe", app.EntryPoint);
-        Assert.Equal(new Guid("06689f35-5180-4d4e-933f-b4cb7919d8a7"), app.ContainerId);
-        Assert.Equal(2, app.Files.Count);
+        Assert.Equal("ZuneGame1", app.DisplayName);
+        Assert.Equal("ZuneGame1.exe", app.EntryPoint);
+        Assert.Equal(new Guid("be6fee19-5907-4d85-bf6d-dcae42ce6a19"), app.ContainerId);
+        Assert.Single(app.Files);
         Assert.NotNull(app.Thumbnail);
     }
 
