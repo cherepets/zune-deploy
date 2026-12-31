@@ -23,10 +23,8 @@ let installing = false;
 function updateButton() {
     button.disabled = !ready || installing || !fileInput.files[0];
 }
-
-function progress(file, fraction) {
+function progress(fraction) {
     progressBar.value = fraction;
-    progressBar.title = file;
 }
 
 async function start() {

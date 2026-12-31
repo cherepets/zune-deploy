@@ -42,9 +42,7 @@ public static partial class Wasm {
 
         await channel.OpenRuntimeContainerAsync(runtime.RuntimeToken, runtime.Version);
         Page.Log("Opened Runtime Container");
-        foreach (var file in runtime.Files) {
-            await DeployFile(channel, file, content => channel.PutFileInContainerAsync(file.PathInContainer, content));
-        }
+        await DeployFiles(channel, runtime.Files);
         await channel.CloseRuntimeContainerAsync();
         Page.Log($"Deployed Runtime token='{runtime.RuntimeToken}' version={runtime.Version:X}");
     }
@@ -53,11 +51,11 @@ public static partial class Wasm {
         using var channel = await zune.OpenXNAGameDeployChannelAsync();
         await channel.OpenContainerAsync(app);
         Page.Log("Opened App Container");
-        foreach (var file in app.Files) {
-            await DeployFile(channel, file, content => channel.PutFileInContainerAsync(file.PathInContainer, content));
-        }
+        await DeployFiles(channel, app.Files);
         if (app.Thumbnail != null) {
-            await DeployFile(channel, app.Thumbnail, channel.PutThumbnailInContainerAsync);
+            using var content = app.Thumbnail.Open();
+            await channel.PutThumbnailInContainerAsync(content);
+            Page.Log($"Deployed {app.Thumbnail.PathInContainer}");
         }
         await channel.PutGamePropertiesExAsync(app);
         Page.Log("Uploaded Container Metadata");
@@ -76,24 +74,27 @@ public static partial class Wasm {
         Page.Log("Done");
     }
 
-    private static async Task DeployFile(IFileDeployChannel channel, ContainerFile file, Func<Stream, Task> upload) {
-        using var content = file.Open();
+    private static async Task DeployFiles(IFileDeployChannel channel, IReadOnlyCollection<ContainerFile> files) {
+        long total = files.Sum(file => {
+            using var content = file.Open();
+            return content.Length;
+        });
         long sent = 0;
         void OnBytesWritten(object? sender, ushort bytes) {
             sent += bytes;
-            Page.Progress(file.PathInContainer, Math.Min(1.0, sent / (double)content.Length));
+            Page.Progress(Math.Min(1.0, sent / (double)total)); // sent also counts protocol data
         }
 
         channel.OnBytesWritten += OnBytesWritten;
         try {
-            await upload(content);
-        } catch (Exception e) {
-            Page.Log($"File Deploy Failed: {e.Message}");
-            throw;
+            foreach (var file in files) {
+                using var content = file.Open();
+                await channel.PutFileInContainerAsync(file.PathInContainer, content);
+                Page.Log($"Deployed {file.PathInContainer}");
+            }
         } finally {
             channel.OnBytesWritten -= OnBytesWritten;
         }
-        Page.Log($"Deployed {file.PathInContainer}");
     }
 
     private static partial class Page {
@@ -101,6 +102,6 @@ public static partial class Wasm {
         public static partial void Log(string message);
 
         [JSImport("progress", "page")]
-        public static partial void Progress(string file, double fraction);
+        public static partial void Progress(double fraction);
     }
 }
