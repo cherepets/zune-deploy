@@ -24,6 +24,12 @@
             position: fixed;
             inset: 0;
             display: grid;
+            transition: filter 0.2s ease-in, opacity 0.2s ease-in;
+        }
+
+        .loading > div {
+            filter: blur(2rem);
+            opacity: 0;
         }
 
         #app {
@@ -132,7 +138,7 @@
         }
     </style>
 </head>
-<body>
+<body class="loading">
     <div id="app">
         <h1>zune deploy</h1>
         <div id="zune">

@@ -109,6 +109,8 @@ addEventListener('drop', e => {
     }
 });
 
+document.fonts.ready.then(() => document.body.classList.remove('loading'));
+
 start().catch(e => {
     console.error(e);
     log(`Failed to start: ${e.message}`);
