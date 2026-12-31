@@ -36,6 +36,7 @@ async function start() {
         return;
     }
 
+    removeTimerDelay();
     const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
     setModuleImports('webusb', webusb);
     setModuleImports('page', { log, progress });
@@ -64,6 +65,21 @@ async function install(installApp) {
         installing = false;
         updateButton();
     }
+}
+
+// https://stackoverflow.com/a/9647221/1876990
+function removeTimerDelay() {
+    const setTimeoutWithDelay = globalThis.setTimeout.bind(globalThis);
+    const callbacks = [];
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => callbacks.shift()();
+    globalThis.setTimeout = (callback, delay, ...args) => {
+        if (delay > 0) {
+            return setTimeoutWithDelay(callback, delay, ...args);
+        }
+        callbacks.push(() => callback(...args));
+        channel.port2.postMessage(null);
+    };
 }
 
 start().catch(e => {
